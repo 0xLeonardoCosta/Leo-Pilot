@@ -1,0 +1,94 @@
+// Sincronização com uma pasta "Leo Pilot" no Google Drive do usuário.
+// Usa o escopo drive.file: o app só enxerga os arquivos que ele mesmo criou.
+// O app Android usa o mesmo projeto do Google Cloud, então enxerga a mesma pasta.
+
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const FOLDER = 'Leo Pilot';
+const MIME_FOLDER = 'application/vnd.google-apps.folder';
+const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+
+let token = null, tokenExp = 0, tokenClient = null, folderId = null;
+
+function loadGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Não foi possível carregar o login do Google.'));
+    document.head.appendChild(s);
+  });
+}
+
+export function isConnected() { return !!token && Date.now() < tokenExp; }
+
+export async function connect(clientId, { silent = false } = {}) {
+  if (!clientId) throw new Error('Configure o OAuth Client ID em Configurações.');
+  await loadGis();
+  await new Promise((resolve, reject) => {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: SCOPE,
+      callback: (r) => {
+        if (r.error) return reject(new Error(r.error_description || r.error));
+        token = r.access_token;
+        tokenExp = Date.now() + (r.expires_in - 60) * 1000;
+        resolve();
+      },
+      error_callback: (e) => reject(new Error(e.message || 'Login cancelado.')),
+    });
+    tokenClient.requestAccessToken({ prompt: silent ? '' : undefined });
+  });
+  folderId = null;
+}
+
+async function api(url, opts = {}) {
+  if (!isConnected()) throw new Error('Conecte ao Google Drive.');
+  const res = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  if (!res.ok) throw new Error(`Google Drive: HTTP ${res.status} ${await res.text()}`);
+  return res.status === 204 ? null : res.json();
+}
+
+async function ensureFolder() {
+  if (folderId) return folderId;
+  const q = encodeURIComponent(`name='${FOLDER}' and mimeType='${MIME_FOLDER}' and trashed=false`);
+  const r = await api(`${API}/files?q=${q}&fields=files(id,name)`);
+  folderId = r.files[0]?.id || (await api(`${API}/files`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: FOLDER, mimeType: MIME_FOLDER }),
+  })).id;
+  return folderId;
+}
+
+/** Lista as missões da pasta: [{ id, name, modifiedTime, appProperties }]. */
+export async function listMissions() {
+  const fid = await ensureFolder();
+  const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name contains '.leopilot.json'`);
+  const r = await api(`${API}/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&orderBy=modifiedTime desc&pageSize=200`);
+  return r.files;
+}
+
+export async function downloadMission(fileId) {
+  return api(`${API}/files/${fileId}?alt=media`);
+}
+
+/** Cria ou atualiza o arquivo da missão. Retorna o id do arquivo no Drive. */
+export async function saveMission(doc, existingFileId) {
+  const fid = await ensureFolder();
+  const meta = {
+    name: `${doc.name || 'missao'}.leopilot.json`,
+    mimeType: 'application/json',
+    appProperties: { missionId: doc.id, type: doc.type },
+    ...(existingFileId ? {} : { parents: [fid] }),
+  };
+  const boundary = 'leopilot' + Math.random().toString(36).slice(2);
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(doc)}\r\n--${boundary}--`;
+  const url = existingFileId ? `${UPLOAD}/files/${existingFileId}?uploadType=multipart` : `${UPLOAD}/files?uploadType=multipart`;
+  const r = await api(url, { method: existingFileId ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+  return r.id;
+}
+
+export async function deleteMission(fileId) {
+  await api(`${API}/files/${fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+}

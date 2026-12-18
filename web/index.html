@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Leo Pilot — Planejador de voo</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛩</text></svg>" />
+</head>
+<body>
+  <div id="app">
+    <aside id="panel">
+      <!-- Lista de missões -->
+      <section id="view-list" class="view">
+        <header class="panel-head">
+          <h1>📁 Meus voos</h1>
+          <button id="btn-settings" class="icon" title="Configurações">⚙</button>
+        </header>
+        <div class="list-tools">
+          <input id="search" type="search" placeholder="Pesquisar..." />
+          <button id="btn-new" class="fab" title="Novo voo">+</button>
+        </div>
+        <div id="drive-bar" class="drive-bar"></div>
+        <ul id="mission-list" class="mission-list"></ul>
+      </section>
+
+      <!-- Edição -->
+      <section id="view-edit" class="view hidden">
+        <header class="panel-head">
+          <button id="btn-back" class="icon" title="Voltar">←</button>
+          <h1 id="edit-title">Configurações</h1>
+          <button id="btn-menu" class="icon" title="Mais">⋮</button>
+        </header>
+        <div id="menu" class="menu hidden">
+          <button data-act="rename">Renomear</button>
+          <button data-act="duplicate">Duplicar</button>
+          <button data-act="clear">Apagar desenho</button>
+          <hr />
+          <button data-act="exp-leo">Exportar missão Leo Pilot (.json)</button>
+          <button data-act="exp-kml">Exportar KML</button>
+          <button data-act="exp-geojson">Exportar GeoJSON</button>
+          <button data-act="exp-utm">Exportar waypoints SIRGAS 2000 / UTM (.csv)</button>
+          <hr />
+          <button data-act="delete" class="danger">Excluir voo</button>
+        </div>
+        <div id="stats" class="stats"></div>
+        <div id="warnings"></div>
+        <div id="form" class="form"></div>
+        <div class="save-bar">
+          <span id="save-state"></span>
+          <button id="btn-save" class="primary" title="Salva e envia agora ao Google Drive (o envio também é automático)">Sincronizar</button>
+        </div>
+      </section>
+    </aside>
+
+    <main id="main">
+      <div id="map"></div>
+      <div id="map-tools">
+        <form id="goto"><input id="goto-input" placeholder="Endereço ou lat, lon" /></form>
+        <button id="btn-locate" class="icon" title="Minha localização">◎</button>
+        <button id="btn-fit" class="icon" title="Enquadrar missão">⤢</button>
+      </div>
+      <div id="hint" class="hint"></div>
+      <div id="profile-wrap" class="collapsed">
+        <button id="btn-profile">Perfil do terreno ▲</button>
+        <canvas id="profile"></canvas>
+      </div>
+      <div id="toast"></div>
+    </main>
+  </div>
+
+  <!-- Novo voo -->
+  <dialog id="dlg-new">
+    <form method="dialog" class="dlg">
+      <h2>Novo voo</h2>
+      <div id="type-picker" class="type-picker"></div>
+      <label>Nome <input id="new-name" required /></label>
+      <label>Modelo do drone <select id="new-drone"></select></label>
+      <div class="dlg-actions">
+        <button value="cancel" formnovalidate>Cancelar</button>
+        <button id="btn-create" value="ok" class="primary">Criar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Configurações -->
+  <dialog id="dlg-settings">
+    <form method="dialog" class="dlg">
+      <h2>Configurações</h2>
+      <label>Chave da API do Google (Maps)
+        <input id="cfg-key" placeholder="AIza..." autocomplete="off" />
+      </label>
+      <p class="small">Ative no Google Cloud: <b>Map Tiles API</b> (imagem do mapa), <b>Maps JavaScript API</b> e <b>Elevation API</b> (terreno do Google, opcional). Restrinja a chave ao endereço deste site.</p>
+      <label>OAuth Client ID (Google Drive)
+        <input id="cfg-client" placeholder="....apps.googleusercontent.com" autocomplete="off" />
+      </label>
+      <p class="small">Usado para sincronizar as missões com a pasta <b>Leo Pilot</b> do seu Google Drive. Veja o passo a passo em <a href="https://github.com/0xLeonardoCosta/Leo-Pilot/blob/main/docs/configuracao-google.md" target="_blank">docs/configuracao-google.md</a>.</p>
+      <div class="dlg-actions">
+        <button value="cancel" formnovalidate>Cancelar</button>
+        <button value="ok" class="primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input id="file-import" type="file" accept=".kml,.geojson,.json" hidden />
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
