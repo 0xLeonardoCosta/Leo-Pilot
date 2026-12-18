@@ -1,4 +1,3 @@
-import './style.css';
 import { DRONES, DEFAULT_DRONE } from './drones.js';
 import { heightForGsd } from './camera.js';
 import { MISSION_TYPES, DEFAULT_SETTINGS, buildPlan } from './mission.js';
