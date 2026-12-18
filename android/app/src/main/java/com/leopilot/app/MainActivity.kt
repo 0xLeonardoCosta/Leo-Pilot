@@ -6,11 +6,13 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,6 +44,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Tela inteira: desenha também na área do notch; cada tela afasta os controles dele (safeArea)
+        enableEdgeToEdge()
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        hideSystemBars()
         perms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
 
         // Reconecta o Drive sozinho se já foi autorizado antes
@@ -50,7 +61,7 @@ class MainActivity : ComponentActivity() {
         val crash = runCatching { com.leopilot.app.util.CrashReport.collectNew(this) }.getOrNull()
 
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Blue)) {
+            MaterialTheme(colorScheme = lightColorScheme(primary = com.leopilot.app.ui.Aero.AquaDark, secondary = com.leopilot.app.ui.Aero.Leaf, surface = Color(0xFFF4FBFF))) {
                 var crashText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(crash) }
                 crashText?.let { txt -> com.leopilot.app.ui.CrashDialog(txt) { crashText = null; com.leopilot.app.util.CrashReport.markSeen(this@MainActivity) } }
                 val ui by vm.ui.collectAsState()
@@ -93,6 +104,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Esconde as barras do sistema; deslizar da borda mostra de novo por alguns segundos. */
+    private fun hideSystemBars() {
+        val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     }
 
     private fun connectDrive(silent: Boolean) {

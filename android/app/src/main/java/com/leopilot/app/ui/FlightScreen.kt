@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -42,18 +43,20 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
             MissionMap(mod) { h -> mapHandle = h; h.showMission(mission, fit = true) }
         }
         if (videoMain) video(Modifier.fillMaxSize()) else map(Modifier.fillMaxSize())
-        Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).size(260.dp, 160.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp))) {
+        // camada de controles: fica fora do notch e das barras; vídeo/mapa continuam em tela cheia
+        Box(Modifier.fillMaxSize().safeArea()) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(14.dp).size(270.dp, 166.dp).shadow(12.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).border(2.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White, Color(0x66FFFFFF))), RoundedCornerShape(18.dp))) {
             if (videoMain) map(Modifier.fillMaxSize()) else video(Modifier.fillMaxSize())
             Box(Modifier.matchParentSize().clickable { videoMain = !videoMain })
         }
         LaunchedEffect(tel.position, tel.yaw, es.target, mapHandle) { mapHandle?.update(tel.position, tel.yaw, tel.home, target?.pos, follow = !videoMain) }
 
         // Barra superior
-        Row(Modifier.fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(10.dp).aeroGlass(RoundedCornerShape(22.dp), dark = true).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
             Column(Modifier.weight(1f)) {
-                Text(es.phase.label.uppercase(), color = phaseColor(es.phase), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(es.message, color = Color.White, fontSize = 12.sp, maxLines = 1)
+                Text(es.phase.label.uppercase(), color = phaseColor(es.phase), fontWeight = FontWeight.Bold, fontSize = 16.sp, style = Aero.onVideo)
+                Text(es.message, fontSize = 12.sp, maxLines = 1, style = Aero.onVideo)
             }
             if (tel.simulator) Text("SIMULADOR  ", color = Orange, fontWeight = FontWeight.Bold)
             Chip("GPS", "${tel.gpsSatellites}")
@@ -64,7 +67,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
         }
 
         // Telemetria (canto inferior esquerdo)
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 110.dp, bottom = 16.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 104.dp, bottom = 14.dp).aeroGlass(RoundedCornerShape(20.dp), dark = true).padding(horizontal = 16.dp, vertical = 8.dp)) {
             val dist = if (tel.position != null && tel.home != null) Geo.distance(tel.position, tel.home) else 0.0
             Row {
                 TelemetryItem("↑", "%.1f m".format(tel.altitude), "alvo %.0f m".format(es.targetAlt))
@@ -76,15 +79,16 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
         }
 
         // Botões (esquerda)
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            RoundButton(Icons.Default.Stop, Danger, "Parar e voltar para casa") { engine.returnHome() }
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 14.dp, top = 56.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AeroBubble(Icons.Default.Stop, Aero.Ruby, "Parar e voltar para casa") { engine.returnHome() }
             when (es.phase) {
-                in MissionEngine.ACTIVE - Phase.HOLD -> RoundButton(Icons.Default.Pause, Color(0xFF424A5C), "Pausar") { engine.pause() }
-                Phase.HOLD, Phase.MANUAL, Phase.ERROR -> RoundButton(Icons.Default.PlayArrow, OkGreen, "Retomar missão") { engine.resume() }
+                in MissionEngine.ACTIVE - Phase.HOLD -> AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar") { engine.pause() }
+                Phase.HOLD, Phase.MANUAL, Phase.ERROR -> AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão") { engine.resume() }
                 else -> {}
             }
-            RoundButton(Icons.Default.PanTool, Color(0xFF424A5C), "Controle manual") { engine.takeManual() }
-            RoundButton(Icons.Default.ViewInAr, if (ar) Blue else Color(0xFF424A5C), "Realidade aumentada") { ar = !ar }
+            AeroBubble(Icons.Default.PanTool, Aero.Sun, "Controle manual") { engine.takeManual() }
+            AeroBubble(Icons.Default.ViewInAr, if (ar) Aero.AquaDark else Color(0xFF6B7B8C), "Realidade aumentada") { ar = !ar }
+        }
         }
     }
 
@@ -123,8 +127,8 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
     // Depois do manual: retomar da posição salva ou do próximo waypoint
     if (es.phase == Phase.MANUAL && es.prompt == null && es.resume != null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Row(Modifier.padding(top = 70.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xCC000000)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Manual · ponto salvo: WP ${es.resume.wp + 1}  ", color = Color.White)
+            Row(Modifier.safeArea().padding(top = 76.dp).aeroGlass(RoundedCornerShape(22.dp), dark = true).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Manual · ponto salvo: WP ${es.resume.wp + 1}  ", style = Aero.onVideo)
                 TextButton(onClick = { engine.resume() }) { Text("RETOMAR DAQUI", color = OkGreen) }
                 TextButton(onClick = { engine.resumeFromNext() }) { Text("RETOMAR DO PRÓXIMO WP", color = Orange) }
             }
@@ -133,7 +137,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
 }
 
 private fun phaseColor(p: Phase) = when (p) {
-    Phase.RUNNING -> Color(0xFF7CFF6B)
+    Phase.RUNNING -> Color(0xFF9DFF7A)
     Phase.HOLD, Phase.STAGE_DONE -> Color(0xFFFFE600)
     Phase.MANUAL, Phase.RTH -> Orange
     Phase.ERROR -> Color(0xFFFF6B6B)
@@ -143,22 +147,15 @@ private fun phaseColor(p: Phase) = when (p) {
 @Composable
 private fun Chip(label: String, value: String, color: Color = Color.White) {
     Column(Modifier.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color.LightGray, fontSize = 10.sp)
-        Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = Color(0xFFCFE9FF), fontSize = 10.sp)
+        Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 15.sp, style = androidx.compose.ui.text.TextStyle(shadow = Aero.textShadow))
     }
 }
 
 @Composable
 private fun TelemetryItem(icon: String, main: String, sub: String) {
     Column {
-        Text("$icon $main", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text(sub, color = Color.White, fontSize = 14.sp)
-    }
-}
-
-@Composable
-private fun RoundButton(icon: ImageVector, bg: Color, desc: String, onClick: () -> Unit) {
-    Box(Modifier.size(64.dp).clip(CircleShape).background(bg).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(30.dp))
+        Text("$icon $main", fontSize = 24.sp, fontWeight = FontWeight.Bold, style = Aero.onVideo)
+        Text(sub, fontSize = 14.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
     }
 }

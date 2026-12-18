@@ -122,7 +122,8 @@ dialog { border: 0; border-radius: 8px; padding: 0; box-shadow: 0 10px 40px rgba
 }
 
 /* Tela de PIN */
-#lock { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 35%, #173a66, #0B2240 70%); z-index: 5000; }
+#lock { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 80% 0%, rgba(255,255,255,.35), transparent 40%), linear-gradient(#0A5FB4, #2EA8E8 55%, #9EE3FF 85%, #5CCB3C 85.2%, #2E9A1E); z-index: 5000; }
+.lock-box { background: linear-gradient(rgba(255,255,255,.96), rgba(236,248,255,.9)) !important; border: 1px solid rgba(255,255,255,.9); }
 .lock-box { background: #fff; border-radius: 12px; padding: 32px 36px; width: min(340px, 90vw); display: flex; flex-direction: column; gap: 12px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
 .lock-logo { width: 96px; height: 96px; margin: 0 auto; display: block; filter: drop-shadow(0 6px 14px rgba(11,34,64,.35)); }
 .lock-box h1 { margin: 0; font-weight: 600; }
