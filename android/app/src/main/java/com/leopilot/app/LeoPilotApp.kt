@@ -6,6 +6,7 @@ import android.os.Build
 import com.cySdkyc.clx.Helper
 import com.leopilot.app.drone.Drone
 import com.leopilot.app.ui.initMaps
+import com.leopilot.app.util.CrashReport
 import com.leopilot.app.util.Alarm
 
 class LeoPilotApp : Application() {
@@ -18,10 +19,12 @@ class LeoPilotApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // O SDK da DJI abre processos auxiliares; só o processo principal inicializa o app
-        val main = if (Build.VERSION.SDK_INT >= 28) getProcessName() == packageName else true
-        if (!main) return
+        val process = if (Build.VERSION.SDK_INT >= 28) getProcessName() else packageName
+        CrashReport.install(this, process) // em todos os processos, inclusive os do SDK da DJI
+        if (process != packageName) return
         Alarm.init(this)
-        initMaps(this)
-        Drone.init(this)
+        runCatching { initMaps(this) }
+        // Uma falha ao iniciar o SDK da DJI não pode derrubar o app (ex.: sem internet na 1ª abertura)
+        runCatching { Drone.init(this) }.onFailure { android.util.Log.e("LeoPilot", "SDK DJI", it) }
     }
 }

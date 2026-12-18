@@ -118,7 +118,7 @@ object Drone {
         SDKManager.getInstance().init(context, object : SDKManagerCallback {
             override fun onRegisterSuccess() {
                 _t.update { it.copy(sdkRegistered = true, sdkMessage = "SDK registrado. Conecte o RC-N1.") }
-                startListening()
+                runCatching { startListening() }.onFailure { e -> _t.update { it.copy(sdkMessage = "Erro ao ler o drone: ${e.message}") } }
             }
             override fun onRegisterFailure(error: IDJIError) {
                 _t.update { it.copy(sdkRegistered = false, sdkMessage = "Falha no registro DJI: ${error.description()} (${error.errorCode()})") }
@@ -138,8 +138,11 @@ object Drone {
     // ---------------- Leitura de dados ----------------
 
     private fun <T> listen(info: DJIKeyInfo<T>, index: ComponentIndexType? = null, onValue: (T?) -> Unit) {
-        val key: DJIKey<T> = if (index != null) KeyTools.createKey(info, index) else KeyTools.createKey(info)
-        km.listen(key, holder, true) { _, v -> onValue(v) }
+        // cada leitura isolada: uma chave não suportada não derruba as outras nem o app
+        runCatching {
+            val key: DJIKey<T> = if (index != null) KeyTools.createKey(info, index) else KeyTools.createKey(info)
+            km.listen(key, holder, true) { _, v -> runCatching { onValue(v) } }
+        }.onFailure { Log.w(TAG, "Chave indisponível: ${it.message}") }
     }
 
     private fun startListening() {

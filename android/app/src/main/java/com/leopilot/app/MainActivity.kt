@@ -46,8 +46,12 @@ class MainActivity : ComponentActivity() {
         // Reconecta o Drive sozinho se já foi autorizado antes
         if (vm.driveWasConnected) connectDrive(silent = true)
 
+        val crash = runCatching { com.leopilot.app.util.CrashReport.collectNew(this) }.getOrNull()
+
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue)) {
+                var crashText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(crash) }
+                crashText?.let { txt -> com.leopilot.app.ui.CrashDialog(txt) { crashText = null; com.leopilot.app.util.CrashReport.markSeen(this@MainActivity) } }
                 val ui by vm.ui.collectAsState()
                 val tel by Drone.telemetry.collectAsState()
                 val prefs by vm.prefs.collectAsState()
