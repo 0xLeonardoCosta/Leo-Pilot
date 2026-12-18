@@ -33,14 +33,36 @@ O Mini 3 Pro tem sensores frontais, traseiros e inferiores, mas o SDK v5 oferece
 
 Isso será testado com o drone real antes de ser considerado confiável.
 
-## O que você precisa criar
+## Instalar e configurar
 
-1. Conta em https://developer.dji.com → **Create App**:
-   - tipo **Mobile SDK**;
-   - nome `Leo Pilot`;
-   - pacote `com.leopilot.app`.
+### 1. Chave da DJI (sem ela o app não conversa com o drone)
+1. Crie uma conta em https://developer.dji.com e abra **Developer Center → Apps → Create App**.
+2. Preencha: tipo **Mobile SDK**, nome `Leo Pilot`, pacote `com.leopilot.app`, categoria e descrição livres.
+3. Ative a app pelo e-mail que a DJI envia e copie a **App Key**.
+4. No GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+   - **Name:** `DJI_API_KEY`
+   - **Secret:** a App Key
+5. Rode de novo **Actions → App Android (APK) → Run workflow**.
 
-   Guarde a **App Key**.
-2. No projeto `Leo Pilot` do Google Cloud: **ID do cliente OAuth → Android**, com o pacote `com.leopilot.app` e o SHA-1 do certificado de assinatura (fornecido junto com o primeiro APK).
+### 2. Login do Google Drive no celular
+No projeto `leo-pilot` do Google Cloud: **Credenciais → Criar credenciais → ID do cliente OAuth → Android**, com:
+- **Nome do pacote:** `com.leopilot.app`
+- **Impressão digital SHA-1:** `83:03:07:5E:1E:55:D9:F9:4C:C9:A7:F5:FC:4D:11:A4:E0:B7:46:4D`
 
-O APK é compilado pelo GitHub Actions. Você baixa e instala no Poco F5 sem precisar de Android Studio.
+O app não precisa de nenhum código ou segredo além disso: o Google reconhece o app pelo pacote e pela assinatura.
+
+> A assinatura (`android/app/leopilot.keystore`, senha `leopilot`) está no repositório para que todo APK compilado tenha o mesmo SHA-1. É uma chave de uso pessoal; não use para publicar na Play Store.
+
+### 3. Instalar no Poco F5
+1. No celular, abra https://github.com/0xLeonardoCosta/Leo-Pilot/releases/tag/app-latest e baixe o **LeoPilot.apk**.
+2. Permita **instalar apps de fontes desconhecidas** para o navegador e instale.
+3. Abra o Leo Pilot, aceite a localização, toque em **Conectar Google Drive**.
+4. Conecte o RC-N1 no celular pelo cabo; o Android pergunta se deseja abrir o Leo Pilot — marque "sempre".
+
+## Primeiros testes (nesta ordem)
+
+1. **Simulador, sem hélices:** em ⚙ Configurações de segurança, ligue **Simulador DJI**. Abra uma missão e inicie. O drone "voa" por dentro (motores podem girar — por isso sem hélices). Confira no mapa se o desenho seguido bate com a rota e se a seta da RA aponta certo.
+2. **Campo aberto, baixo e curto:** uma missão pequena de área a 40–50 m, sem árvores altas por perto. Fique com os dedos nos sticks: qualquer movimento deles devolve o controle na hora.
+3. **Missão real.**
+
+O app confere a todo momento se o drone se move na direção comandada. Se não bater (por exemplo, um eixo do SDK invertido), ele para e avisa. Isso protege o primeiro voo contra um erro que só aparece com o drone de verdade.
