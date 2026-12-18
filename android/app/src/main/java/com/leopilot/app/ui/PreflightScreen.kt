@@ -23,7 +23,7 @@ import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 
 @Composable
 fun PreflightScreen(
-    item: MissionItem, tel: Telemetry, prefs: PilotPrefs, es: EngineState, progress: MissionProgress?,
+    item: MissionItem, tel: Telemetry, prefs: PilotPrefs, es: EngineState, progress: MissionProgress?, analysis: Pair<String, List<String>>?,
     onBack: () -> Unit, onStart: (MissionCursor, FailsafeAction) -> Unit, onReset: () -> Unit,
     onOfflineMap: (MapHandle) -> Unit, onReport: () -> Unit, onFlightView: () -> Unit,
 ) {
@@ -84,6 +84,12 @@ fun PreflightScreen(
                 Text("${localTime(e.time)} · ${e.type} · ${e.note}", fontSize = 12.sp, color = Color.DarkGray)
             }
             Text("${progress?.photos?.size ?: 0} fotos registradas", fontSize = 13.sp)
+            if (analysis != null) {
+                HorizontalDivider()
+                Text("Caixa preta — última análise", fontWeight = FontWeight.Bold)
+                Text(analysis.first, fontSize = 12.sp, color = Color.Gray)
+                analysis.second.forEach { Text("• $it", fontSize = 13.sp) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onReport) { Text("Enviar relatório ao Drive") }
                 TextButton(onClick = onReset) { Text("Zerar progresso", color = Danger) }

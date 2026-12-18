@@ -82,8 +82,28 @@ data class FlightOptions(
     val terrainMinClearance: Double = 15.0,
 )
 
+/** Valores internos do controle, lidos pela caixa preta. */
+class LiveDebug {
+    @Volatile var cmdN = 0.0
+    @Volatile var cmdE = 0.0
+    @Volatile var altCmd = Double.NaN
+    @Volatile var yawCmd = Double.NaN
+    @Volatile var cross = Double.NaN
+    @Volatile var remaining = Double.NaN
+    @Volatile var dirErr = Double.NaN
+    @Volatile var obstacleAhead = Double.POSITIVE_INFINITY
+    @Volatile var plannedAgl = Double.NaN
+    @Volatile var plannedSpeed = Double.NaN
+    @Volatile var photoSpacing = Double.NaN
+    @Volatile var loopDtMs = 0L
+}
+
 /** Executa a missão pelo Virtual Stick, a 10 Hz. */
 class MissionEngine(private val mission: Mission, private val progress: MissionProgress) {
+    val debug = LiveDebug()
+    private var lastTick = 0L
+    /** Solo da decolagem desta sessão de voo (mantido entre pausas no ar). */
+    private var flightTakeoffGround: Double? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
     private val _s = MutableStateFlow(EngineState(totalWaypoints = mission.allWaypoints.size, resume = progress.resume))
@@ -201,21 +221,31 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         }
 
         // 2) Decolagem (se ainda no chão)
+        var takeoffPoint: LatLon? = null
         if (!t.isFlying) {
             _s.update { it.copy(phase = Phase.TAKING_OFF, message = "Decolando...") }
+            takeoffPoint = t.position // o drone ainda está no chão: esta é a decolagem real
             Drone.takeoff().getOrElse { throw IllegalStateException("Falha na decolagem: ${it.message}") }
             withTimeoutOrNull(25_000) { while (!(t.isFlying && t.altitude > 0.8)) delay(200) }
                 ?: throw IllegalStateException("O drone não decolou em 25 s.")
+            if (takeoffPoint == null) takeoffPoint = t.position
+            flightTakeoffGround = null
             delay(1500)
         }
 
-        // 3) Solo no ponto REAL de decolagem (ponto de casa gravado pelo drone)
-        val home = t.home ?: t.position
-        val g = home?.let { mission.groundAt(it) }
-        if (g == null) {
-            takeoffGround = mission.refGround
-            _s.update { it.copy(prompt = Prompt.OutsideTerrain()) }
-        } else takeoffGround = g
+        // 3) Solo no ponto REAL de decolagem
+        val known = flightTakeoffGround
+        if (takeoffPoint == null && known != null) {
+            takeoffGround = known // retomada no ar: mesma decolagem
+        } else {
+            val ref = takeoffPoint ?: t.home ?: t.position
+            val g = ref?.let { mission.groundAt(it) }
+            if (g == null) {
+                takeoffGround = mission.refGround
+                _s.update { it.copy(prompt = Prompt.OutsideTerrain()) }
+            } else takeoffGround = g
+            flightTakeoffGround = takeoffGround
+        }
         _s.update { it.copy(takeoffGround = takeoffGround) }
 
         // Altitude de transporte e de retorno: acima de todo o terreno da missão + altura de voo + folga
@@ -266,11 +296,12 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         var lastAlong = 0.0
         while (idx < wps.size && scopeActive()) {
             val now = System.currentTimeMillis()
-            if (_s.value.phase == Phase.HOLD || now < holdUntil) { hold(); delay(100); continue }
+            tick(now)
             val tel = t
+            if (safetyChecks(tel)) { delay(100); continue }
+            if (_s.value.phase == Phase.HOLD || now < holdUntil) { hold(); delay(100); continue }
             val pos = tel.position
             if (pos == null) { hold(); delay(100); continue }
-            if (safetyChecks(tel)) { delay(100); continue }
 
             val (segIdx, wp) = wps[idx]
             val prevWp = wps[idx - 1].second
@@ -288,7 +319,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
                 if (sp != null && photoAccum >= sp.distance - 0.2) {
                     if (now - lastPhotoAt >= 1900) {
                         photoAccum = 0.0
-                        takePhoto(tel, wp.gimbal)
+                        lastPhotoAt = now
+                        scope.launch { takePhoto(tel, wp.gimbal) } // não trava o controle
                         if (sp.trigger == "stop") holdUntil = now + 1500
                     }
                 }
@@ -296,6 +328,9 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             lastAlong = cmd.along
 
             send(cmd.vNorth, cmd.vEast, cmd.alt, yaw)
+            debug.cross = cmd.cross; debug.remaining = cmd.remaining
+            debug.plannedAgl = wp.agl; debug.plannedSpeed = speed
+            debug.photoSpacing = stage().segments[segIdx].photo?.distance ?: Double.NaN
             _s.update { it.copy(target = idx, targetAlt = cmd.alt) }
 
             val reached = if (stop) cmd.remaining < 1.2 && hypot(tel.vNorth, tel.vEast) < 0.8 else cmd.remaining < max(1.5, speed * 0.4)
@@ -347,17 +382,23 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     private suspend fun flyTransit(dest: LatLon, destAlt: Double) {
         // sobe parado até a altitude de transporte
         _s.update { it.copy(phase = Phase.CLIMBING, message = "Subindo para ${transitAlt.toInt()} m") }
-        val climbTo = max(transitAlt, t.altitude)
+        // perto do destino (retomada logo ali): não precisa subir até a altitude de transporte
+        val near = t.position?.let { Geo.distance(it, dest) < 60 } == true
+        val climbTo = if (near) max(t.altitude, destAlt) else max(transitAlt, t.altitude)
         val pos0 = t.position
         while (abs(t.altitude - climbTo) > 1.5 && scopeActive()) {
+            tick(System.currentTimeMillis())
             if (safetyChecks(t)) { delay(100); continue }
+            if (_s.value.phase == Phase.HOLD) { hold(); delay(100); continue }
             val (vn, ve) = if (pos0 != null && t.position != null) Guidance.goTo(t.position!!, pos0, 2.0) else 0.0 to 0.0
             send(vn, ve, climbTo, t.yaw); delay(100)
         }
         // vai horizontalmente
-        _s.update { it.copy(phase = Phase.TRANSIT, message = "Indo para o início") }
+        if (_s.value.phase != Phase.HOLD) _s.update { it.copy(phase = Phase.TRANSIT, message = "Indo para o início") }
         while (scopeActive()) {
+            tick(System.currentTimeMillis())
             if (safetyChecks(t)) { delay(100); continue }
+            if (_s.value.phase == Phase.HOLD) { hold(); delay(100); continue }
             val p = t.position ?: break
             val d = Geo.distance(p, dest)
             if (d < 1.5 && hypot(t.vNorth, t.vEast) < 0.8) break
@@ -365,9 +406,11 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             send(vn, ve, climbTo, Geo.wrap180(if (d > 5) Geo.bearing(p, dest) else t.yaw)); delay(100)
         }
         // ajusta a altitude no ponto
-        _s.update { it.copy(phase = Phase.DESCENDING, message = "Ajustando para ${destAlt.toInt()} m") }
+        if (_s.value.phase != Phase.HOLD) _s.update { it.copy(phase = Phase.DESCENDING, message = "Ajustando para ${destAlt.toInt()} m") }
         while (abs(t.altitude - destAlt) > 1.0 && scopeActive()) {
+            tick(System.currentTimeMillis())
             if (safetyChecks(t)) { delay(100); continue }
+            if (_s.value.phase == Phase.HOLD) { hold(); delay(100); continue }
             val (vn, ve) = t.position?.let { Guidance.goTo(it, dest, 2.0) } ?: (0.0 to 0.0)
             send(vn, ve, destAlt, t.yaw); delay(100)
         }
@@ -404,11 +447,14 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             _s.update { it.copy(prompt = Prompt.BatteryLow(tel.battery, opts.autoRthOnBattery)) }
             loop?.cancel(); return true
         }
+        // Daqui para baixo: só quando o drone está se movendo pela missão (não redispara enquanto pausado)
+        if (_s.value.phase == Phase.HOLD || _s.value.phase == Phase.STAGE_DONE) return false
         // 3) Obstáculo à frente do movimento
         val ob = tel.obstacle
         val sp = hypot(lastCmdN, lastCmdE)
+        debug.obstacleAhead = if (ob != null) Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE) else Double.POSITIVE_INFINITY
         if (opts.obstacleStop && ob != null && System.currentTimeMillis() - ob.time < 1500) {
-            val d = Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE)
+            val d = debug.obstacleAhead
             if (d < max(6.0, sp * 1.5 + 3)) {
                 hover(); saveResume(); log("obstaculo", "Obstáculo a %.1f m".format(d))
                 Alarm.alarm()
@@ -418,6 +464,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         }
         // 4) Direção comandada × medida (protege contra eixo trocado ou vento forte)
         val err = Guidance.directionError(lastCmdN, lastCmdE, tel.vNorth, tel.vEast)
+        debug.dirErr = err ?: Double.NaN
         val now = System.currentTimeMillis()
         if (err != null && err > 70) {
             if (dirErrSince == 0L) dirErrSince = now
@@ -467,8 +514,14 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
 
     private fun alt(w: Waypoint) = mission.targetAlt(w, takeoffGround).coerceIn(2.0, 120.0)
 
+    private fun tick(now: Long) {
+        if (lastTick != 0L) debug.loopDtMs = now - lastTick
+        lastTick = now
+    }
+
     private fun send(vN: Double, vE: Double, alt: Double, yaw: Double) {
         lastCmdN = vN; lastCmdE = vE
+        debug.cmdN = vN; debug.cmdE = vE; debug.altCmd = alt; debug.yawCmd = yaw
         Drone.sendControl(vN, vE, alt, yaw)
     }
 

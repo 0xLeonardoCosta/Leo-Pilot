@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.leopilot.app.drive.DriveRepo
 import com.leopilot.app.drive.MissionStore
 import com.leopilot.app.drone.Drone
+import com.leopilot.app.mission.BlackBox
 import com.leopilot.app.mission.FlightOptions
 import com.leopilot.app.mission.MissionEngine
 import com.leopilot.app.mission.MissionProgress
@@ -58,6 +59,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var progress: MissionProgress? = null
         private set
+    var blackBox: BlackBox? = null
+        private set
+    private val filesDir = app.filesDir
+    private var bbJob: kotlinx.coroutines.Job? = null
 
     init { loadLocal() }
 
@@ -129,6 +134,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             store.save(item.mission.id, raw.toString(), item.driveFileId)
             item.driveFileId?.let { drive.update(activity, it, raw.toString()) }
             if (pr.photos.isNotEmpty()) drive.putFile(activity, "${item.mission.name}_fotos.csv", pr.photosCsv(), "text/csv")
+            // caixa preta: telemetria completa + análise
+            blackBox?.let { bb ->
+                if (!bb.recording) {
+                    bb.csvFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "text/csv") }
+                    bb.reportFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "text/markdown") }
+                    bb.reportJsonFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "application/json") }
+                }
+            }
         }.onSuccess { toast("Relatório do voo enviado ao Google Drive") }
             .onFailure { toast("Relatório não enviado: ${it.message}") }
     }
@@ -136,11 +149,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- navegação e missão
 
     fun open(item: MissionItem) {
+        val running = engine?.state?.value?.phase
+        if (running != null && running in MissionEngine.ACTIVE && _ui.value.selected?.mission?.id != item.mission.id) {
+            toast("Há uma missão em voo. Pause/termine antes de abrir outra."); return
+        }
+        if (engine != null && _ui.value.selected?.mission?.id == item.mission.id) { _ui.update { it.copy(screen = Screen.PREFLIGHT) }; return }
+        blackBox?.stop()
         engine?.destroy()
         progress = MissionProgress(item.mission.id, store.progressDir)
         engine = MissionEngine(item.mission, progress!!)
+        blackBox = BlackBox(item.mission, engine!!, progress!!, filesDir).also { bb ->
+            bb.onFinished = { uploadReport(null) }
+            // a caixa preta liga sozinha quando a missão começa
+            bbJob?.cancel()
+            bbJob = viewModelScope.launch { engine!!.state.collect { if (it.phase in MissionEngine.ACTIVE && !bb.recording) bb.start() } }
+        }
         _ui.update { it.copy(selected = item, screen = Screen.PREFLIGHT) }
     }
+
+    fun latestAnalysis(item: MissionItem) = BlackBox.latestSuggestions(filesDir, item.mission.name)
 
     fun go(screen: Screen) = _ui.update { it.copy(screen = screen) }
 

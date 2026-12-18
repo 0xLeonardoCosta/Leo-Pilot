@@ -64,7 +64,8 @@ class MainActivity : ComponentActivity() {
                         onPrefs = { vm.updatePrefs(it) },
                         onSimulator = { vm.toggleSimulator(it) })
                     Screen.PREFLIGHT -> ui.selected?.let { item ->
-                        PreflightScreen(item, tel, prefs, es, vm.progress,
+                        val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }
+                        PreflightScreen(item, tel, prefs, es, vm.progress, analysis,
                             onBack = { vm.go(Screen.HOME) },
                             onStart = { cursor, fs ->
                                 vm.updatePrefs(prefs.copy(failsafe = fs.name))

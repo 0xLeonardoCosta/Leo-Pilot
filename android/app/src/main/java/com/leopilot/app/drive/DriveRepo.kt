@@ -61,8 +61,13 @@ class DriveRepo(private val context: Context) {
 
     private suspend fun ensureToken(activity: Activity?) {
         if (token != null && System.currentTimeMillis() - tokenAt < 50 * 60 * 1000) return
-        if (activity == null) throw IllegalStateException("Login do Google expirado. Abra a tela inicial para renovar.")
-        if (authorize(activity) !is AuthOutcome.Ok) throw IllegalStateException("Autorize o Google Drive na tela inicial.")
+        // renovação silenciosa (já autorizado antes): funciona sem tela aberta
+        val r = suspendCancellableCoroutine<AuthorizationResult> { c ->
+            Identity.getAuthorizationClient(activity ?: context).authorize(request)
+                .addOnSuccessListener { c.resume(it) }.addOnFailureListener { c.resumeWithException(it) }
+        }
+        if (r.hasResolution()) throw IllegalStateException("Autorize o Google Drive na tela inicial do app.")
+        setToken(r.accessToken)
     }
 
     // ---------------------------------------------------------------- REST
@@ -118,6 +123,8 @@ class DriveRepo(private val context: Context) {
         ensureToken(activity)
         http("PATCH", "$UPLOAD/files/$fileId?uploadType=media", content.toByteArray(), mime)
     }
+
+    suspend fun putLocalFile(activity: Activity?, file: File, mime: String) = putFile(activity, file.name, file.readText(), mime)
 
     /** Cria ou substitui (pelo nome) um arquivo na pasta Leo Pilot. */
     suspend fun putFile(activity: Activity?, name: String, content: String, mime: String) {
