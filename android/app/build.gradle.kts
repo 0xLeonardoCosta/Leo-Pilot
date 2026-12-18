@@ -76,6 +76,10 @@ dependencies {
     implementation("com.dji:dji-sdk-v5-aircraft:5.21.0")
     compileOnly("com.dji:dji-sdk-v5-aircraft-provided:5.21.0")
     runtimeOnly("com.dji:dji-sdk-v5-networkImp:5.21.0")
+    // Dependências que o SDK da DJI usa mas não traz junto (o app de exemplo da DJI declara à parte)
+    implementation("com.iqiyi.xcrash:xcrash-android-lib:3.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.6")
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     // Interface
     val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
