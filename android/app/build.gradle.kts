@@ -11,7 +11,8 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val djiApiKey: String = System.getenv("DJI_API_KEY") ?: localProps.getProperty("DJI_API_KEY") ?: "COLOQUE_A_CHAVE_DJI"
+// .trim(): ao colar a chave no GitHub costuma vir um espaço/quebra de linha junto, e a DJI recusa
+val djiApiKey: String = (System.getenv("DJI_API_KEY")?.takeIf { it.isNotBlank() } ?: localProps.getProperty("DJI_API_KEY") ?: "COLOQUE_A_CHAVE_DJI").trim()
 
 android {
     namespace = "com.leopilot.app"
