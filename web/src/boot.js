@@ -27,7 +27,7 @@ function showLock() {
   el.id = 'lock';
   el.innerHTML = `
     <form class="lock-box">
-      <div class="lock-logo">🛩</div>
+      <img class="lock-logo" src="favicon.svg" alt="Leo Pilot" />
       <h1>Leo Pilot</h1>
       <p>Digite o PIN de acesso</p>
       <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" autofocus />

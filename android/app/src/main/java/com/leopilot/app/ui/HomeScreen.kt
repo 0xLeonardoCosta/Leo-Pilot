@@ -32,7 +32,11 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
     Row(Modifier.fillMaxSize().background(Color(0xFFF4F5F7))) {
         // Coluna de status
         Column(Modifier.width(300.dp).fillMaxHeight().background(Color.White).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("🛩 Leo Pilot", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.leopilot.app.R.drawable.leo_logo), contentDescription = null, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Leo Pilot", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            }
             Text("v${BuildConfig.VERSION_NAME}", color = Color.Gray, fontSize = 12.sp)
             StatusRow("SDK DJI", tel.sdkRegistered, if (!BuildConfig.HAS_DJI_KEY) "APK sem chave DJI — veja docs/app-android.md" else tel.sdkMessage)
             StatusRow("Controle RC-N1", tel.rcConnected, if (tel.rcConnected) "Conectado" else "Conecte o cabo USB")
