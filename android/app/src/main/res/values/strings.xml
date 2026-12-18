@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">Leo Pilot</string>
+    <!-- Nome próprio (não usar "app_name": o SDK da DJI traduz esse nome para "DJI Pilot 2") -->
+    <string name="leo_pilot_label" translatable="false">Leo Pilot</string>
 </resources>
