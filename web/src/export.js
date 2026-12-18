@@ -25,6 +25,8 @@ export function missionDocument(mission, plan, grid) {
       stages: plan.stages,
     },
     terrain: grid ? grid.toJSON() : null,
+    // histórico enviado pelo app (trocas de bateria, pausas); preservado nas edições do site
+    flightLog: mission.flightLog || [],
   };
 }
 

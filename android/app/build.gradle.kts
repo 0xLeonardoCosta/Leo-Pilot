@@ -1,0 +1,100 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Chave da DJI: variável de ambiente DJI_API_KEY (segredo do GitHub Actions) ou local.properties.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val djiApiKey: String = System.getenv("DJI_API_KEY") ?: localProps.getProperty("DJI_API_KEY") ?: "COLOQUE_A_CHAVE_DJI"
+
+android {
+    namespace = "com.leopilot.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.leopilot.app"
+        minSdk = 26
+        targetSdk = 33
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        manifestPlaceholders["DJI_API_KEY"] = djiApiKey
+        buildConfigField("boolean", "HAS_DJI_KEY", (djiApiKey != "COLOQUE_A_CHAVE_DJI").toString())
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    signingConfigs {
+        // Chave de assinatura estável (o SHA-1 dela é cadastrado no Google Cloud para o login do Drive).
+        create("leo") {
+            storeFile = file("leopilot.keystore")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "leopilot"
+            keyAlias = "leopilot"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD") ?: "leopilot"
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig = signingConfigs.getByName("leo") }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("leo")
+        }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true // o SDK da DJI exige as .so extraídas
+            keepDebugSymbols += listOf("*/*/*.so") // não remover símbolos das bibliotecas da DJI
+            pickFirsts += listOf("lib/*/libc++_shared.so")
+        }
+        resources {
+            excludes += listOf("META-INF/rxjava.properties", "META-INF/*.kotlin_module")
+        }
+    }
+
+    testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+dependencies {
+    // DJI Mobile SDK v5
+    implementation("com.dji:dji-sdk-v5-aircraft:5.21.0")
+    compileOnly("com.dji:dji-sdk-v5-aircraft-provided:5.21.0")
+    runtimeOnly("com.dji:dji-sdk-v5-networkImp:5.21.0")
+
+    // Interface
+    val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Mapa com cache offline
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    // Login Google (Drive)
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

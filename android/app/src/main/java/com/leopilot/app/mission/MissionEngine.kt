@@ -1,0 +1,521 @@
+package com.leopilot.app.mission
+
+import android.util.Log
+import com.leopilot.app.drone.Drone
+import com.leopilot.app.drone.DroneEvent
+import com.leopilot.app.drone.Telemetry
+import com.leopilot.app.model.Geo
+import com.leopilot.app.model.LatLon
+import com.leopilot.app.model.Mission
+import com.leopilot.app.model.MissionCursor
+import com.leopilot.app.model.Waypoint
+import com.leopilot.app.util.Alarm
+import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+enum class Phase(val label: String) {
+    IDLE("Pronto"),
+    PREPARING("Preparando"),
+    TAKING_OFF("Decolando"),
+    CLIMBING("Subindo para a altitude de transporte"),
+    TRANSIT("Indo para o ponto de início"),
+    DESCENDING("Ajustando altitude"),
+    RUNNING("Missão em andamento"),
+    HOLD("Pausado (pairando)"),
+    MANUAL("Controle manual"),
+    RTH("Retornando para casa"),
+    STAGE_DONE("Etapa concluída"),
+    COMPLETE("Missão concluída"),
+    ERROR("Erro"),
+}
+
+/** Pergunta que o app precisa fazer ao piloto. */
+sealed class Prompt(val title: String, val message: String) {
+    class StageDone(val next: Int, total: Int) : Prompt("Etapa ${next} de $total concluída", "Voltar para casa para trocar a bateria, ou seguir para a próxima etapa?")
+    class Obstacle(distance: Double) : Prompt("Obstáculo a ${"%.1f".format(distance)} m", "O drone parou. Cancelar o voo (voltar para casa) ou assumir o controle manual para contornar e depois retomar do próximo waypoint?")
+    class BatteryLow(pct: Int, auto: Boolean) : Prompt("Bateria baixa: $pct%", if (auto) "Retornando para casa agora. O ponto da missão foi salvo. Você pode cancelar o retorno e pilotar manualmente." else "Volte para casa agora.")
+    class ControlLost(reason: String) : Prompt("Missão interrompida", reason)
+    class Direction(err: Double) : Prompt("Direção não confere", "O drone não se moveu na direção comandada (erro de ${err.toInt()}°). A missão foi parada por segurança. Assuma o controle.")
+    class Terrain(clear: Double) : Prompt("Perto do terreno", "Altura estimada acima do solo: ${clear.toInt()} m. O drone parou. Assuma o controle ou retome se for seguro.")
+    class OutsideTerrain : Prompt("Decolagem fora do terreno da missão", "O ponto de decolagem está fora da área de terreno baixada no planejamento. As altitudes vão usar o solo da decolagem planejada, o que pode estar errado. Continue só se o relevo for parecido.")
+}
+
+data class EngineState(
+    val phase: Phase = Phase.IDLE,
+    val message: String = "",
+    val stage: Int = 0,
+    /** Índice do próximo waypoint (alvo) dentro da etapa. */
+    val target: Int = 0,
+    val stageWaypoints: Int = 0,
+    val doneWaypoints: Int = 0,
+    val totalWaypoints: Int = 0,
+    val photos: Int = 0,
+    val takeoffGround: Double? = null,
+    val targetAlt: Double = 0.0,
+    val prompt: Prompt? = null,
+    val resume: MissionCursor? = null,
+)
+
+/** Opções escolhidas pelo piloto antes de cada voo. */
+data class FlightOptions(
+    val failsafe: FailsafeAction = FailsafeAction.GOHOME,
+    /** Bateria mínima para continuar (%), além do cálculo do próprio drone. */
+    val batteryMin: Int = 30,
+    val autoRthOnBattery: Boolean = true,
+    val obstacleStop: Boolean = true,
+    val terrainMinClearance: Double = 15.0,
+)
+
+/** Executa a missão pelo Virtual Stick, a 10 Hz. */
+class MissionEngine(private val mission: Mission, private val progress: MissionProgress) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var loop: Job? = null
+    private val _s = MutableStateFlow(EngineState(totalWaypoints = mission.allWaypoints.size, resume = progress.resume))
+    val state: StateFlow<EngineState> = _s.asStateFlow()
+
+    private var opts = FlightOptions()
+    private var takeoffGround = mission.refGround
+    private var transitAlt = 30.0
+    private var legStart: RoutePoint? = null
+    private var photoAccum = 0.0
+    private var lastPhotoAt = 0L
+    private var photoSeq = progress.photos.size
+    private var holdUntil = 0L
+    private var dirErrSince = 0L
+    private var lastCmdN = 0.0
+    private var lastCmdE = 0.0
+
+    private val t: Telemetry get() = Drone.telemetry.value
+    private fun stage(i: Int = _s.value.stage) = mission.stages[i]
+    private fun stageWps(i: Int = _s.value.stage): List<Pair<Int, Waypoint>> =
+        stage(i).segments.flatMapIndexed { si, sg -> sg.waypoints.map { si to it } }
+
+    init {
+        scope.launch {
+            Drone.events.collect { e ->
+                when (e) {
+                    is DroneEvent.ControlLost -> onControlLost(e.reason)
+                    is DroneEvent.PhotoTaken -> progress.photos.lastOrNull()?.let { if (it.cameraIndex == null && e.time - it.time < 4000) { it.cameraIndex = e.index; progress.save() } }
+                    is DroneEvent.PauseButton -> if (e.pressed && _s.value.phase in ACTIVE) pause("Botão de pausa do controle")
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ comandos públicos
+
+    /** Inicia (ou retoma) a missão a partir de `from`. */
+    fun start(from: MissionCursor, options: FlightOptions) {
+        if (loop?.isActive == true) return
+        opts = options
+        loop = scope.launch { runCatching { runMission(from) }.onFailure { fail(it) } }
+    }
+
+    fun pause(reason: String = "Pausado pelo piloto") {
+        if (_s.value.phase !in ACTIVE) return
+        saveResume()
+        log("pausa", reason)
+        _s.update { it.copy(phase = Phase.HOLD, message = reason) }
+    }
+
+    /** Continua de onde parou (pairando ou depois do manual). */
+    fun resume() {
+        val cur = progress.resume ?: MissionCursor(_s.value.stage, 0, _s.value.target)
+        loop?.cancel()
+        _s.update { it.copy(prompt = null) }
+        loop = scope.launch { runCatching { runMission(cur, resuming = true) }.onFailure { fail(it) } }
+    }
+
+    /** Pula para o próximo waypoint e retoma (usado depois de contornar um obstáculo). */
+    fun resumeFromNext() {
+        val c = progress.resume ?: MissionCursor(_s.value.stage, 0, _s.value.target)
+        val n = min(c.wp + 1, stageWps(c.stage).size - 1)
+        progress.resume = c.copy(wp = n); progress.save()
+        resume()
+    }
+
+    /** Devolve o controle aos sticks do RC-N1. A missão fica salva para retomar. */
+    fun takeManual(reason: String = "Controle manual pelo piloto") {
+        loop?.cancel()
+        saveResume()
+        log("manual", reason)
+        scope.launch { Drone.disableVirtualStick() }
+        _s.update { it.copy(phase = Phase.MANUAL, message = reason, prompt = null) }
+    }
+
+    fun returnHome(reason: String = "RTH pelo piloto") {
+        loop?.cancel()
+        saveResume()
+        log("rth", reason)
+        scope.launch { Drone.disableVirtualStick(); Drone.goHome() }
+        _s.update { it.copy(phase = Phase.RTH, message = reason, prompt = null) }
+    }
+
+    fun cancelRthToManual() {
+        scope.launch { Drone.stopGoHome() }
+        _s.update { it.copy(phase = Phase.MANUAL, message = "Retorno cancelado — pilote manualmente", prompt = null) }
+    }
+
+    fun answerStageDone(goHome: Boolean) {
+        val next = _s.value.stage + 1
+        progress.resume = MissionCursor(next, 0, 0); progress.save()
+        if (goHome) returnHome("Fim da etapa — troca de bateria") else resume()
+    }
+
+    fun dismissPrompt() = _s.update { it.copy(prompt = null) }
+
+    fun resetProgress() { progress.clear(); _s.update { it.copy(resume = null, photos = 0, doneWaypoints = 0) } }
+
+    fun destroy() { loop?.cancel(); scope.coroutineContext[Job]?.cancel() }
+
+    // ------------------------------------------------------------------ execução
+
+    private suspend fun runMission(from: MissionCursor, resuming: Boolean = false) {
+        _s.update { it.copy(phase = Phase.PREPARING, message = "Configurando o drone...", prompt = null) }
+        val firstStart = progress.events.none { it.type == "inicio" }
+        log(if (firstStart) "inicio" else "retomada", "Etapa ${from.stage + 1}, waypoint ${from.wp + 1}", MissionCursor(from.stage, 0, from.wp))
+
+        // 1) Segurança e câmera
+        Drone.setFailsafe(opts.failsafe)
+        Drone.setLowBatteryRth(true)
+        when (mission.settings.captureMode) {
+            "photo" -> Drone.setPhotoResolution(stage(from.stage).segments.firstOrNull()?.photo?.resolution ?: mission.settings.resolution)
+                .onFailure { notify("Não foi possível ajustar a resolução: ${it.message}") }
+            "video" -> Drone.setVideoMode()
+        }
+
+        // 2) Decolagem (se ainda no chão)
+        if (!t.isFlying) {
+            _s.update { it.copy(phase = Phase.TAKING_OFF, message = "Decolando...") }
+            Drone.takeoff().getOrElse { throw IllegalStateException("Falha na decolagem: ${it.message}") }
+            withTimeoutOrNull(25_000) { while (!(t.isFlying && t.altitude > 0.8)) delay(200) }
+                ?: throw IllegalStateException("O drone não decolou em 25 s.")
+            delay(1500)
+        }
+
+        // 3) Solo no ponto REAL de decolagem (ponto de casa gravado pelo drone)
+        val home = t.home ?: t.position
+        val g = home?.let { mission.groundAt(it) }
+        if (g == null) {
+            takeoffGround = mission.refGround
+            _s.update { it.copy(prompt = Prompt.OutsideTerrain()) }
+        } else takeoffGround = g
+        _s.update { it.copy(takeoffGround = takeoffGround) }
+
+        // Altitude de transporte e de retorno: acima de todo o terreno da missão + altura de voo + folga
+        val maxTarget = mission.allWaypoints.maxOf { mission.targetAlt(it, takeoffGround) }
+        transitAlt = ceil(max(maxTarget, mission.maxGround - takeoffGround + mission.settings.altitude) + 10).coerceIn(20.0, 120.0)
+        Drone.setGoHomeHeight(transitAlt.toInt()).onFailure { notify("Altura de RTH não ajustada: ${it.message}") }
+
+        // 4) Assume o controle
+        Drone.enableVirtualStick().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
+        delay(300)
+
+        val cursor = from
+        while (cursor.stage < mission.stages.size) {
+            runStage(cursor)
+            val next = cursor.stage + 1
+            if (next >= mission.stages.size) break
+            // fim de etapa: pergunta ao piloto
+            hover()
+            progress.resume = MissionCursor(next, 0, 0); progress.save()
+            log("fim_etapa", "Etapa ${cursor.stage + 1} concluída")
+            Alarm.beep(2)
+            _s.update { it.copy(phase = Phase.STAGE_DONE, prompt = Prompt.StageDone(cursor.stage + 1, mission.stages.size), resume = progress.resume) }
+            // mantém pairando até a resposta (answerStageDone cancela este loop), sempre vigiando a bateria
+            while (true) { if (!safetyChecks(t)) hold(); delay(100) }
+        }
+        finish()
+    }
+
+    private suspend fun runStage(from: MissionCursor) {
+        val wps = stageWps(from.stage)
+        if (wps.size < 2) return
+        // Retomada: volta ao INÍCIO do trecho interrompido, para não deixar buraco nas fotos
+        val startIdx = (from.wp - 1).coerceIn(0, wps.size - 2)
+        _s.update { it.copy(stage = from.stage, target = startIdx + 1, stageWaypoints = wps.size) }
+
+        // Transporte até o ponto de início: sobe, vai, ajusta a altitude
+        val startWp = wps[startIdx].second
+        val startAlt = alt(startWp)
+        flyTransit(startWp.pos, startAlt)
+        setGimbalFor(wps[startIdx].first, startWp)
+
+        legStart = RoutePoint(startWp.pos, startAlt)
+        photoAccum = if (startWp.photo) Double.MAX_VALUE else 0.0 // foto logo no começo da linha
+        var idx = startIdx + 1
+        progress.resume = MissionCursor(from.stage, wps[idx].first, idx); progress.save()
+        _s.update { it.copy(phase = Phase.RUNNING, message = "Missão em andamento", target = idx, resume = progress.resume) }
+
+        var lastAlong = 0.0
+        while (idx < wps.size && scopeActive()) {
+            val now = System.currentTimeMillis()
+            if (_s.value.phase == Phase.HOLD || now < holdUntil) { hold(); delay(100); continue }
+            val tel = t
+            val pos = tel.position
+            if (pos == null) { hold(); delay(100); continue }
+            if (safetyChecks(tel)) { delay(100); continue }
+
+            val (segIdx, wp) = wps[idx]
+            val prevWp = wps[idx - 1].second
+            val target = RoutePoint(wp.pos, alt(wp))
+            val start = legStart ?: RoutePoint(pos, tel.altitude)
+            val stop = isStopPoint(wp, wps.getOrNull(idx + 1)?.second)
+            val speed = prevWp.speed.coerceIn(1.0, 15.0)
+            val cmd = Guidance.follow(start, target, pos, speed, stop)
+            val yaw = Geo.wrap180(prevWp.heading ?: wp.heading ?: Geo.bearing(start.pos, target.pos))
+
+            // fotos por distância ao longo de trechos com foto
+            if (prevWp.photo) {
+                photoAccum += max(0.0, cmd.along - lastAlong)
+                val sp = stage().segments[segIdx].photo
+                if (sp != null && photoAccum >= sp.distance - 0.2) {
+                    if (now - lastPhotoAt >= 1900) {
+                        photoAccum = 0.0
+                        takePhoto(tel, wp.gimbal)
+                        if (sp.trigger == "stop") holdUntil = now + 1500
+                    }
+                }
+            }
+            lastAlong = cmd.along
+
+            send(cmd.vNorth, cmd.vEast, cmd.alt, yaw)
+            _s.update { it.copy(target = idx, targetAlt = cmd.alt) }
+
+            val reached = if (stop) cmd.remaining < 1.2 && hypot(tel.vNorth, tel.vEast) < 0.8 else cmd.remaining < max(1.5, speed * 0.4)
+            if (reached) {
+                runActions(wp)
+                legStart = target
+                lastAlong = 0.0
+                if (idx + 1 < wps.size && wps[idx + 1].first != segIdx) setGimbalFor(wps[idx + 1].first, wps[idx + 1].second)
+                if (wp.photo && !prevWp.photo) photoAccum = Double.MAX_VALUE // começo de linha: foto imediata
+                idx = advance(wps, idx)
+            }
+            delay(100)
+        }
+    }
+
+    private fun advance(wps: List<Pair<Int, Waypoint>>, idx: Int): Int {
+        val n = idx + 1
+        progress.resume = MissionCursor(_s.value.stage, wps.getOrNull(n)?.first ?: 0, n); progress.save()
+        _s.update { it.copy(target = n, doneWaypoints = it.doneWaypoints + 1, resume = progress.resume) }
+        return n
+    }
+
+    private fun isStopPoint(wp: Waypoint, next: Waypoint?): Boolean {
+        if (next == null) return true
+        if (wp.actions.isNotEmpty()) return true
+        if (mission.settings.trajectory == "curved") return false
+        if (wp.kind == "terrain") return false
+        // muda de direção mais de 20°: para no ponto (modo reto)
+        val inB = Geo.bearing(legStart?.pos ?: wp.pos, wp.pos)
+        val outB = Geo.bearing(wp.pos, next.pos)
+        return abs(Geo.wrap180(outB - inB)) > 20
+    }
+
+    private suspend fun runActions(wp: Waypoint) {
+        for (a in wp.actions) when (a.type) {
+            "photo" -> { hover(); delay(500); takePhoto(t, wp.gimbal) }
+            "startVideo" -> Drone.startRecord()
+            "stopVideo" -> Drone.stopRecord()
+            "hover" -> { val end = System.currentTimeMillis() + (a.seconds * 1000).toLong(); while (System.currentTimeMillis() < end) { hold(); delay(100) } }
+        }
+        if (wp.kind == "user") Drone.gimbalPitch(wp.gimbal)
+    }
+
+    private suspend fun setGimbalFor(segIdx: Int, wp: Waypoint) {
+        val g = stage().segments.getOrNull(segIdx)?.gimbal ?: wp.gimbal
+        Drone.gimbalPitch(g).onFailure { notify("Gimbal: ${it.message}") }
+    }
+
+    private suspend fun flyTransit(dest: LatLon, destAlt: Double) {
+        // sobe parado até a altitude de transporte
+        _s.update { it.copy(phase = Phase.CLIMBING, message = "Subindo para ${transitAlt.toInt()} m") }
+        val climbTo = max(transitAlt, t.altitude)
+        val pos0 = t.position
+        while (abs(t.altitude - climbTo) > 1.5 && scopeActive()) {
+            if (safetyChecks(t)) { delay(100); continue }
+            val (vn, ve) = if (pos0 != null && t.position != null) Guidance.goTo(t.position!!, pos0, 2.0) else 0.0 to 0.0
+            send(vn, ve, climbTo, t.yaw); delay(100)
+        }
+        // vai horizontalmente
+        _s.update { it.copy(phase = Phase.TRANSIT, message = "Indo para o início") }
+        while (scopeActive()) {
+            if (safetyChecks(t)) { delay(100); continue }
+            val p = t.position ?: break
+            val d = Geo.distance(p, dest)
+            if (d < 1.5 && hypot(t.vNorth, t.vEast) < 0.8) break
+            val (vn, ve) = Guidance.goTo(p, dest, 10.0)
+            send(vn, ve, climbTo, Geo.wrap180(if (d > 5) Geo.bearing(p, dest) else t.yaw)); delay(100)
+        }
+        // ajusta a altitude no ponto
+        _s.update { it.copy(phase = Phase.DESCENDING, message = "Ajustando para ${destAlt.toInt()} m") }
+        while (abs(t.altitude - destAlt) > 1.0 && scopeActive()) {
+            if (safetyChecks(t)) { delay(100); continue }
+            val (vn, ve) = t.position?.let { Guidance.goTo(it, dest, 2.0) } ?: (0.0 to 0.0)
+            send(vn, ve, destAlt, t.yaw); delay(100)
+        }
+    }
+
+    private suspend fun finish() {
+        hover()
+        progress.resume = null; progress.save()
+        log("fim", "Missão concluída")
+        Alarm.beep(3)
+        _s.update { it.copy(phase = Phase.COMPLETE, message = "Missão concluída", resume = null) }
+        when (mission.settings.finalAction) {
+            "rth" -> { Drone.disableVirtualStick(); Drone.goHome() }
+            "land" -> { Drone.disableVirtualStick(); Drone.land() }
+            "first" -> { val f = mission.stages.first().waypoints.first(); flyTransit(f.pos, alt(f)); hover(); Drone.disableVirtualStick() }
+            else -> Drone.disableVirtualStick()
+        }
+    }
+
+    // ------------------------------------------------------------------ segurança
+
+    /** Retorna true se algo exigiu parar (e já tratou). */
+    private suspend fun safetyChecks(tel: Telemetry): Boolean {
+        // 1) Piloto mexeu nos sticks: devolve o controle na hora
+        if (listOf(tel.stickLH, tel.stickLV, tel.stickRH, tel.stickRV).any { abs(it) > 120 }) {
+            takeManual("Sticks acionados — controle manual"); Alarm.beep(1); return true
+        }
+        // 2) Bateria
+        val limit = max(opts.batteryMin, if (tel.batteryNeededToGoHome > 0) tel.batteryNeededToGoHome + 10 else 0)
+        if (tel.battery in 0..limit) {
+            saveResume(); log("bateria_baixa", "Bateria ${tel.battery}% (limite $limit%)")
+            Alarm.alarm()
+            if (opts.autoRthOnBattery) returnHome("Bateria baixa (${tel.battery}%)") else pause("Bateria baixa")
+            _s.update { it.copy(prompt = Prompt.BatteryLow(tel.battery, opts.autoRthOnBattery)) }
+            loop?.cancel(); return true
+        }
+        // 3) Obstáculo à frente do movimento
+        val ob = tel.obstacle
+        val sp = hypot(lastCmdN, lastCmdE)
+        if (opts.obstacleStop && ob != null && System.currentTimeMillis() - ob.time < 1500) {
+            val d = Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE)
+            if (d < max(6.0, sp * 1.5 + 3)) {
+                hover(); saveResume(); log("obstaculo", "Obstáculo a %.1f m".format(d))
+                Alarm.alarm()
+                _s.update { it.copy(phase = Phase.HOLD, message = "Obstáculo detectado", prompt = Prompt.Obstacle(d)) }
+                return true
+            }
+        }
+        // 4) Direção comandada × medida (protege contra eixo trocado ou vento forte)
+        val err = Guidance.directionError(lastCmdN, lastCmdE, tel.vNorth, tel.vEast)
+        val now = System.currentTimeMillis()
+        if (err != null && err > 70) {
+            if (dirErrSince == 0L) dirErrSince = now
+            if (now - dirErrSince > 2000) {
+                hover(); saveResume(); log("direcao", "Erro de direção ${err.toInt()}°")
+                Alarm.alarm()
+                _s.update { it.copy(phase = Phase.HOLD, message = "Direção não confere", prompt = Prompt.Direction(err)) }
+                dirErrSince = 0L
+                return true
+            }
+        } else dirErrSince = 0L
+        // 5) Folga sobre o terreno (proteção extra pelo modelo de elevação)
+        val p = tel.position
+        if (p != null && mission.agl && _s.value.phase == Phase.RUNNING) {
+            mission.groundAt(p)?.let { g ->
+                val clear = takeoffGround + tel.altitude - g
+                if (clear < opts.terrainMinClearance) {
+                    hover(); saveResume(); log("terreno", "Folga %.1f m".format(clear))
+                    Alarm.alarm()
+                    _s.update { it.copy(phase = Phase.HOLD, message = "Perto do terreno", prompt = Prompt.Terrain(clear)) }
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun onControlLost(reason: String) {
+        if (_s.value.phase !in ACTIVE && _s.value.phase != Phase.STAGE_DONE) return
+        loop?.cancel()
+        saveResume()
+        val text = when (reason) {
+            "RC_PAUSE_STOP" -> "Botão de pausa do RC-N1 pressionado."
+            "RC_SWITCH" -> "Seletor de modo do RC-N1 mudou."
+            "RC_LOST" -> "Sinal do controle perdido — o drone executa a ação de perda de sinal."
+            "RC_ONE_KEY_GO_HOME" -> "Botão RTH do controle pressionado."
+            "BATTERY_LOW_GO_HOME" -> "O drone iniciou o retorno por bateria baixa."
+            "BATTERY_SUPER_LOW_LANDING" -> "Bateria criticamente baixa — pouso automático."
+            else -> "O drone retomou o controle ($reason)."
+        }
+        log("manual", text)
+        Alarm.beep(2)
+        _s.update { it.copy(phase = Phase.MANUAL, message = text, prompt = Prompt.ControlLost("$text O ponto da missão foi salvo.")) }
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    private fun alt(w: Waypoint) = mission.targetAlt(w, takeoffGround).coerceIn(2.0, 120.0)
+
+    private fun send(vN: Double, vE: Double, alt: Double, yaw: Double) {
+        lastCmdN = vN; lastCmdE = vE
+        Drone.sendControl(vN, vE, alt, yaw)
+    }
+
+    private fun hold() = send(0.0, 0.0, if (t.altitude > 1) t.altitude else _s.value.targetAlt, t.yaw)
+
+    private suspend fun hover() { repeat(10) { hold(); delay(100) } }
+
+    private suspend fun takePhoto(tel: Telemetry, gimbal: Double) {
+        lastPhotoAt = System.currentTimeMillis()
+        Drone.shootPhoto().onFailure { notify("Foto falhou: ${it.message}") }.onSuccess {
+            val p = tel.position ?: return@onSuccess
+            progress.photos += PhotoRecord(++photoSeq, lastPhotoAt, p, tel.altitude, takeoffGround + tel.altitude, tel.yaw, gimbal)
+            if (photoSeq % 10 == 0) progress.save()
+            _s.update { it.copy(photos = photoSeq) }
+        }
+    }
+
+    private fun saveResume() {
+        val s = _s.value
+        val wps = runCatching { stageWps(s.stage) }.getOrNull() ?: return
+        val idx = s.target.coerceIn(0, wps.size - 1)
+        progress.resume = MissionCursor(s.stage, wps[idx].first, idx)
+        progress.save()
+        _s.update { it.copy(resume = progress.resume) }
+    }
+
+    private fun log(type: String, note: String, cursor: MissionCursor? = progress.resume) {
+        val tel = t
+        progress.events += LogEvent(System.currentTimeMillis(), type, cursor, tel.position, tel.altitude, tel.battery.takeIf { it >= 0 }, note)
+        progress.save()
+    }
+
+    private fun notify(msg: String) { Log.w("LeoPilotEngine", msg); _s.update { it.copy(message = msg) } }
+
+    private fun fail(e: Throwable) {
+        if (e is kotlinx.coroutines.CancellationException) return
+        Log.e("LeoPilotEngine", "Erro na missão", e)
+        saveResume()
+        log("erro", e.message ?: e.toString())
+        scope.launch { repeat(5) { hold(); delay(100) } }
+        Alarm.alarm()
+        _s.update { it.copy(phase = Phase.ERROR, message = e.message ?: "Erro", prompt = Prompt.ControlLost(e.message ?: "Erro")) }
+    }
+
+    private fun scopeActive() = loop?.isActive != false
+
+    companion object {
+        val ACTIVE = setOf(Phase.PREPARING, Phase.TAKING_OFF, Phase.CLIMBING, Phase.TRANSIT, Phase.DESCENDING, Phase.RUNNING, Phase.HOLD)
+    }
+}

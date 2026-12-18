@@ -1,0 +1,104 @@
+package com.leopilot.app
+
+import android.Manifest
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
+import com.leopilot.app.drive.DriveRepo
+import com.leopilot.app.drone.Drone
+import com.leopilot.app.mission.EngineState
+import com.leopilot.app.ui.AppViewModel
+import com.leopilot.app.ui.Blue
+import com.leopilot.app.ui.FlightScreen
+import com.leopilot.app.ui.HomeScreen
+import com.leopilot.app.ui.PreflightScreen
+import com.leopilot.app.ui.Screen
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+private val NO_ENGINE = MutableStateFlow(EngineState())
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    private val consent = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (vm.drive.handleConsentResult(this, r.data)) vm.onDriveAuthorized() else vm.toast("Google Drive não autorizado.")
+    }
+
+    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        perms.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+
+        // Reconecta o Drive sozinho se já foi autorizado antes
+        if (vm.driveWasConnected) connectDrive(silent = true)
+
+        setContent {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Blue)) {
+                val ui by vm.ui.collectAsState()
+                val tel by Drone.telemetry.collectAsState()
+                val prefs by vm.prefs.collectAsState()
+                val engine = vm.engine
+                val es by (engine?.state ?: NO_ENGINE).collectAsState()
+
+                LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show(); vm.toast(null) } }
+
+                when (ui.screen) {
+                    Screen.HOME -> HomeScreen(ui, tel, prefs,
+                        onConnectDrive = { connectDrive(silent = false) },
+                        onSync = { if (vm.drive.signedIn) vm.sync(this) else connectDrive(silent = false) },
+                        onOpen = { vm.open(it) },
+                        onPrefs = { vm.updatePrefs(it) },
+                        onSimulator = { vm.toggleSimulator(it) })
+                    Screen.PREFLIGHT -> ui.selected?.let { item ->
+                        PreflightScreen(item, tel, prefs, es, vm.progress,
+                            onBack = { vm.go(Screen.HOME) },
+                            onStart = { cursor, fs ->
+                                vm.updatePrefs(prefs.copy(failsafe = fs.name))
+                                engine?.start(cursor, vm.flightOptions())
+                                vm.go(Screen.FLIGHT)
+                            },
+                            onReset = { engine?.resetProgress() },
+                            onOfflineMap = { h -> vm.toast("Baixando mapa offline..."); h.downloadOffline(item.mission) { msg -> vm.toast(msg) } },
+                            onReport = { vm.uploadReport(this) },
+                            onFlightView = { vm.go(Screen.FLIGHT) })
+                    }
+                    Screen.FLIGHT -> ui.selected?.let { item ->
+                        if (engine != null) FlightScreen(item.mission, tel, es, engine, onBack = { vm.go(Screen.PREFLIGHT) })
+                    }
+                }
+
+                // Ao terminar ou voltar para casa, envia o relatório automaticamente
+                LaunchedEffect(es.phase) {
+                    if (es.phase == com.leopilot.app.mission.Phase.COMPLETE || es.phase == com.leopilot.app.mission.Phase.RTH) vm.uploadReport(this@MainActivity)
+                }
+            }
+        }
+    }
+
+    private fun connectDrive(silent: Boolean) {
+        lifecycleScope.launch {
+            runCatching { vm.drive.authorize(this@MainActivity) }
+                .onSuccess { r ->
+                    when (r) {
+                        is DriveRepo.AuthOutcome.Ok -> vm.onDriveAuthorized()
+                        is DriveRepo.AuthOutcome.NeedsConsent -> if (!silent) consent.launch(IntentSenderRequest.Builder(r.intentSender).build())
+                    }
+                }
+                .onFailure { if (!silent) vm.toast("Login Google: ${it.message}") }
+        }
+    }
+}

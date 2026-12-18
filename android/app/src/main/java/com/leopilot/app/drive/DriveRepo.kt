@@ -1,0 +1,159 @@
+package com.leopilot.app.drive
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+data class DriveFile(val id: String, val name: String, val modifiedTime: String, val missionId: String?)
+
+/**
+ * Pasta "Leo Pilot" no Google Drive, a mesma usada pelo planejador web.
+ * Escopo drive.file: o app só enxerga os arquivos criados pelo projeto Leo Pilot (site + app).
+ */
+class DriveRepo(private val context: Context) {
+    private var token: String? = null
+    private var tokenAt = 0L
+    private var folderId: String? = null
+
+    val signedIn get() = token != null
+
+    private val request = AuthorizationRequest.builder()
+        .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+        .build()
+
+    sealed class AuthOutcome {
+        object Ok : AuthOutcome()
+        class NeedsConsent(val intentSender: IntentSender) : AuthOutcome()
+    }
+
+    /** Pede autorização; se o Google precisar mostrar a tela de consentimento, devolve o IntentSender. */
+    suspend fun authorize(activity: Activity): AuthOutcome = suspendCancellableCoroutine { c ->
+        Identity.getAuthorizationClient(activity).authorize(request)
+            .addOnSuccessListener { r: AuthorizationResult ->
+                if (r.hasResolution()) c.resume(AuthOutcome.NeedsConsent(r.pendingIntent!!.intentSender))
+                else { setToken(r.accessToken); c.resume(AuthOutcome.Ok) }
+            }
+            .addOnFailureListener { e -> c.resumeWithException(e) }
+    }
+
+    fun handleConsentResult(activity: Activity, data: Intent?): Boolean {
+        val r = runCatching { Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data) }.getOrNull() ?: return false
+        setToken(r.accessToken)
+        return token != null
+    }
+
+    private fun setToken(t: String?) { token = t; tokenAt = System.currentTimeMillis() }
+
+    private suspend fun ensureToken(activity: Activity?) {
+        if (token != null && System.currentTimeMillis() - tokenAt < 50 * 60 * 1000) return
+        if (activity == null) throw IllegalStateException("Login do Google expirado. Abra a tela inicial para renovar.")
+        if (authorize(activity) !is AuthOutcome.Ok) throw IllegalStateException("Autorize o Google Drive na tela inicial.")
+    }
+
+    // ---------------------------------------------------------------- REST
+
+    private suspend fun http(method: String, url: String, body: ByteArray? = null, contentType: String? = null): String = withContext(Dispatchers.IO) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = if (method == "PATCH") "POST" else method
+        if (method == "PATCH") conn.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+        conn.setRequestProperty("Authorization", "Bearer $token")
+        conn.connectTimeout = 15000; conn.readTimeout = 60000
+        if (body != null) {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", contentType ?: "application/json")
+            conn.outputStream.use { it.write(body) }
+        }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code == 401) token = null
+        if (code !in 200..299) throw IllegalStateException("Google Drive HTTP $code: ${text.take(300)}")
+        text
+    }
+
+    private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private suspend fun folder(): String {
+        folderId?.let { return it }
+        val r = JSONObject(http("GET", "$API/files?q=${q("name='Leo Pilot' and mimeType='application/vnd.google-apps.folder' and trashed=false")}&fields=files(id)"))
+        val files = r.getJSONArray("files")
+        val id = if (files.length() > 0) files.getJSONObject(0).getString("id") else
+            JSONObject(http("POST", "$API/files", JSONObject().put("name", "Leo Pilot").put("mimeType", "application/vnd.google-apps.folder").toString().toByteArray())).getString("id")
+        folderId = id
+        return id
+    }
+
+    suspend fun listMissions(activity: Activity?): List<DriveFile> {
+        ensureToken(activity)
+        val f = folder()
+        val r = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name contains '.leopilot.json'")}&fields=${q("files(id,name,modifiedTime,appProperties)")}&orderBy=modifiedTime%20desc&pageSize=200"))
+        val a = r.getJSONArray("files")
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            DriveFile(o.getString("id"), o.getString("name"), o.optString("modifiedTime"), o.optJSONObject("appProperties")?.optString("missionId"))
+        }
+    }
+
+    suspend fun download(activity: Activity?, fileId: String): String {
+        ensureToken(activity)
+        return http("GET", "$API/files/$fileId?alt=media")
+    }
+
+    /** Substitui o conteúdo de um arquivo existente. */
+    suspend fun update(activity: Activity?, fileId: String, content: String, mime: String = "application/json") {
+        ensureToken(activity)
+        http("PATCH", "$UPLOAD/files/$fileId?uploadType=media", content.toByteArray(), mime)
+    }
+
+    /** Cria ou substitui (pelo nome) um arquivo na pasta Leo Pilot. */
+    suspend fun putFile(activity: Activity?, name: String, content: String, mime: String) {
+        ensureToken(activity)
+        val f = folder()
+        val r = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name='${name.replace("'", "\\'")}'")}&fields=files(id)"))
+        val files = r.getJSONArray("files")
+        if (files.length() > 0) {
+            http("PATCH", "$UPLOAD/files/${files.getJSONObject(0).getString("id")}?uploadType=media", content.toByteArray(), mime)
+        } else {
+            val boundary = "leopilot${System.nanoTime()}"
+            val meta = JSONObject().put("name", name).put("mimeType", mime).put("parents", org.json.JSONArray().put(f))
+            val body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: $mime\r\n\r\n$content\r\n--$boundary--"
+            http("POST", "$UPLOAD/files?uploadType=multipart", body.toByteArray(), "multipart/related; boundary=$boundary")
+        }
+    }
+
+    companion object {
+        private const val API = "https://www.googleapis.com/drive/v3"
+        private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
+    }
+}
+
+/** Cópia local das missões (para usar sem internet no campo). */
+class MissionStore(context: Context) {
+    private val dir = File(context.filesDir, "missions").apply { mkdirs() }
+    val progressDir: File = File(context.filesDir, "progress").apply { mkdirs() }
+
+    fun save(missionId: String, json: String, driveFileId: String?) {
+        File(dir, "$missionId.json").writeText(json)
+        if (driveFileId != null) File(dir, "$missionId.drive").writeText(driveFileId)
+    }
+
+    fun driveId(missionId: String): String? = File(dir, "$missionId.drive").takeIf { it.exists() }?.readText()
+
+    fun list(): List<String> = dir.listFiles { f -> f.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.map { it.readText() } ?: emptyList()
+
+    fun delete(missionId: String) { File(dir, "$missionId.json").delete(); File(dir, "$missionId.drive").delete() }
+}
