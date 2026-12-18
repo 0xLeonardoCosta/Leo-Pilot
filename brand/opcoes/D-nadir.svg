@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="0.5" cy="0.4" r="0.8"><stop offset="0" stop-color="#2A3B5E"/><stop offset="1" stop-color="#0F1626"/></radialGradient>
+    <linearGradient id="fp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE600" stop-opacity="0.0"/><stop offset="1" stop-color="#FFE600" stop-opacity="0.35"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g stroke="#4D6A9E" stroke-width="3" opacity="0.7">
+    <line x1="96" y1="300" x2="416" y2="300"/><line x1="96" y1="350" x2="416" y2="350"/><line x1="96" y1="400" x2="416" y2="400"/>
+    <line x1="136" y1="280" x2="116" y2="420"/><line x1="216" y1="280" x2="206" y2="420"/><line x1="296" y1="280" x2="306" y2="420"/><line x1="376" y1="280" x2="396" y2="420"/>
+  </g>
+  <path d="M256 150 L150 400 L362 400 Z" fill="url(#fp)"/>
+  <rect x="150" y="300" width="212" height="100" fill="none" stroke="#FFE600" stroke-width="10" rx="6"/>
+  <g transform="translate(256 140)">
+    <g stroke="#fff" stroke-width="12" stroke-linecap="round"><line x1="-70" y1="-14" x2="70" y2="-14"/></g>
+    <g fill="#fff"><ellipse cx="-78" cy="-20" rx="42" ry="9"/><ellipse cx="78" cy="-20" rx="42" ry="9"/></g>
+    <rect x="-34" y="-28" width="68" height="40" rx="14" fill="#fff"/>
+    <circle cx="0" cy="20" r="14" fill="#FFE600" stroke="#0F1626" stroke-width="5"/>
+  </g>
+</svg>
