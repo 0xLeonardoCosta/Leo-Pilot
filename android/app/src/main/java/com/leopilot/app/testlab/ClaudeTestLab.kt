@@ -257,8 +257,8 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             val ok = waitFor(70_000) {
                 if (es.phase == Phase.RUNNING) {
                     eng!!.debug.cross.takeIf { !it.isNaN() }?.let { cross += it }
-                    eng!!.debug.altCmd.takeIf { !it.isNaN() }?.let { altErr += tel.altitude - it }
-                    tel.position?.let { p -> val e = Geo.enu(home, p).first; agl += (es.takeoffGround ?: 0.0) + tel.altitude - TestMissions.ground(e) }
+                    // erro que importa: altura real sobre a rampa × planejada (o comando tem antecipação de propósito)
+                    tel.position?.let { p -> val e = Geo.enu(home, p).first; val h = (es.takeoffGround ?: 0.0) + tel.altitude - TestMissions.ground(e); agl += h; altErr += h - TestMissions.AGL }
                     if (hypot(eng!!.debug.cmdN, eng!!.debug.cmdE) > 2) spd += hypot(tel.vNorth, tel.vEast)
                 }
                 es.target >= 5 // terminou a 1ª linha (com a rampa de 20 m de desnível)
@@ -267,7 +267,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             m.putAll(mapOf("desvio_rms_m" to rc, "desvio_max_m" to cross.maxOfOrNull { abs(it) }, "erro_alt_rms_m" to ra, "vel_media" to sm, "agl_min" to aglMin, "agl_max" to aglMax))
             check(ok, "A 1ª linha não terminou em 70 s (alvo ${es.target}, fase ${es.phase})")
             check(rc < 1.5, "Desvio lateral RMS ${f(rc)} m (limite 1,5)")
-            check(ra < 1.5, "Erro de altitude RMS ${f(ra)} m (limite 1,5)")
+            check(ra < 1.5, "Altura sobre a rampa: erro RMS ${f(ra)} m (limite 1,5)")
             check(aglMin > TestMissions.AGL - 4 && aglMax < TestMissions.AGL + 4, "Altura sobre a rampa variou de ${f(aglMin)} a ${f(aglMax)} m (planejado ${TestMissions.AGL.toInt()})")
             check(sm < 5.3, "Velocidade média ${f(sm)} m/s acima do limite das fotos (4,9)")
             "Linha seguida: desvio RMS ${f(rc)} m, altitude RMS ${f(ra)} m, altura sobre a rampa ${f(aglMin)}–${f(aglMax)} m, ${f(sm)} m/s"

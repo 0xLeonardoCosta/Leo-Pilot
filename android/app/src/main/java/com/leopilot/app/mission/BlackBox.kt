@@ -150,6 +150,9 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
         // Altitude: drone × comando
         val altErr = run.filter { !it.altCmd.isNaN() }.map { it.altRel - it.altCmd }
         j.put("erro_altitude_m", stats(altErr.map { abs(it) }).put("vies", altErr.average().nz()).put("rms", rms(altErr)))
+        // Altura sobre o terreno × planejada (o que importa para o GSD; o comando inclui antecipação)
+        val aglErr = run.filter { !it.aglEst.isNaN() && !it.aglPlanned.isNaN() }.map { it.aglEst - it.aglPlanned }
+        j.put("erro_agl_m", stats(aglErr.map { abs(it) }).put("vies", aglErr.average().nz()).put("rms", rms(aglErr)))
         // Altura estimada sobre o terreno (modelo de elevação)
         val agl = run.map { it.aglEst }.filter { !it.isNaN() }
         j.put("altura_sobre_terreno_m", stats(agl).put("planejada", mission.settings.altitude))
@@ -212,7 +215,8 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
         val cross = j.getJSONObject("desvio_lateral_m")
         if (cross.optDouble("rms") > 2) out += "Desvio lateral alto (RMS ${f(cross.optDouble("rms"))} m): aumentar o ganho de correção lateral (Guidance.CROSS_GAIN) ou reduzir a velocidade."
         val alt = j.getJSONObject("erro_altitude_m")
-        if (abs(alt.optDouble("vies")) > 1.5) out += "Altitude com atraso/viés de ${f(alt.optDouble("vies"))} m em relação ao comando: antecipar a altitude do próximo trecho ou reduzir o limite de mudança do terreno."
+        val ae = j.getJSONObject("erro_agl_m")
+        if (abs(ae.optDouble("vies")) > 1.5) out += "Altura sobre o terreno com viés de ${f(ae.optDouble("vies"))} m em relação ao planejado: ajustar a antecipação da altitude (MissionEngine.ALT_LAG_S) ou reduzir a velocidade em rampas."
         if (alt.optDouble("max") > 5) out += "Erro máximo de altitude ${f(alt.optDouble("max"))} m: subidas/descidas mais rápidas que o drone acompanha. Reduzir a velocidade em terreno acidentado."
         val agl = j.getJSONObject("altura_sobre_terreno_m")
         if (agl.optDouble("min") < mission.settings.altitude * 0.7) out += "Altura estimada sobre o terreno chegou a ${f(agl.optDouble("min"))} m (planejado ${mission.settings.altitude.toInt()} m): conferir o modelo de terreno desta área."

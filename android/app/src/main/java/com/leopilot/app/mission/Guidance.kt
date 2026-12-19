@@ -32,6 +32,7 @@ data class GuidanceCmd(
 object Guidance {
     const val ACCEL = 2.0 // m/s², desaceleração planejada
     const val CROSS_GAIN = 0.6
+    const val HOLD_GAIN = 0.8 // 1/s
     const val CROSS_MAX = 3.0
 
     /**
@@ -72,7 +73,9 @@ object Guidance {
         val (de, dn) = Geo.enu(pos, target)
         val d = hypot(de, dn)
         if (d < 0.05) return 0.0 to 0.0
-        val v = min(speed, sqrt(2 * ACCEL * d) * 0.8)
+        // perto do ponto, ganho linear (0,8/s): a raiz tem ganho infinito em d→0 e fazia o drone
+        // oscilar ±0,8 m/s em volta do ponto (3ª bateria, descida da etapa 2)
+        val v = min(speed, min(sqrt(2 * ACCEL * d) * 0.8, d * HOLD_GAIN))
         return dn / d * v to de / d * v
     }
 

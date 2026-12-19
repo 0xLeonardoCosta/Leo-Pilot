@@ -509,7 +509,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             var speed = prevWp.speed.coerceIn(1.0, 15.0)
             // garante a sobreposição: não passa da distância entre fotos / 2 s (intervalo mínimo da câmera)
             if (prevWp.photo) stage().segments[segIdx].photo?.let { ph -> speed = min(speed, max(1.0, ph.distance / 2.2)) }
-            val cmd = Guidance.follow(start, target, pos, speed, stop, altLeadM = speed * 0.8)
+            val raw = Guidance.follow(start, target, pos, speed, stop)
+            val cmd = raw.copy(alt = leadAlt(raw, start, target, wps.getOrNull(idx + 1)?.second, stop, tel))
             val yaw = Geo.wrap180(prevWp.heading ?: wp.heading ?: Geo.bearing(start.pos, target.pos))
             // começando um trecho com o nariz em outra direção: gira parado antes de acelerar
             if (abs(Geo.wrap180(tel.yaw - yaw)) > 20 && hypot(tel.vNorth, tel.vEast) < 1.5) {
@@ -585,15 +586,31 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         Drone.gimbalPitch(g).onFailure { notify("Gimbal: ${it.message}") }
     }
 
-    /** Gira parado até o rumo da linha (até 8 s): girando, o drone não segue a direção comandada. */
+    /**
+     * Gira parado até o rumo da linha (até 8 s) e depois recentra no ponto sem girar.
+     * Girando rápido, o drone não segue a velocidade comandada (3ª bateria: girou 170° com
+     * correção de posição ativa e saiu a 3 m/s, 4 m fora da linha). Por isso, durante o giro,
+     * velocidade zero; e só libera com o drone parado e a menos de 1 m do ponto.
+     */
     private suspend fun alignHeading(heading: Double, at: LatLon, alt: Double) {
         val h = Geo.wrap180(heading)
-        val end = System.currentTimeMillis() + 8000
-        while (System.currentTimeMillis() < end && scopeActive() && abs(Geo.wrap180(t.yaw - h)) > 8) {
+        val end = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < end && scopeActive()) {
             tick(System.currentTimeMillis())
             if (safetyChecks(t)) { delay(100); continue }
-            val (vn, ve) = t.position?.let { Guidance.goTo(it, at, 1.5) } ?: (0.0 to 0.0)
-            send(vn, ve, alt, h); delay(100)
+            val tel = t
+            val yawErr = abs(Geo.wrap180(tel.yaw - h))
+            val spd = hypot(tel.vNorth, tel.vEast)
+            val d = tel.position?.let { Geo.distance(it, at) } ?: 0.0
+            if (yawErr <= 8 && spd < 0.5 && d < 1.0) break
+            if (yawErr > 8) {
+                // freia e gira, sem correção horizontal
+                send(0.0, 0.0, alt, h)
+            } else {
+                val (vn, ve) = tel.position?.let { Guidance.goTo(it, at, 1.5) } ?: (0.0 to 0.0)
+                send(vn, ve, alt, h)
+            }
+            delay(100)
         }
     }
 
@@ -775,6 +792,33 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         lastTick = now
     }
 
+    /**
+     * Altitude comandada com antecipação pelo atraso do drone: no modo POSITION ele segue a altitude
+     * com constante de tempo ≈ 2,5 s (medido na 3ª bateria: subia 1,1 m/s com 2,7 m de erro).
+     * Mira a altitude planejada [ALT_LAG_S] à frente (pela velocidade medida), passando para o
+     * trecho seguinte quando não há parada. Na descida a antecipação é menor: fica do lado seguro.
+     */
+    private fun leadAlt(cmd: GuidanceCmd, start: RoutePoint, target: RoutePoint, next: Waypoint?, stop: Boolean, tel: Telemetry): Double {
+        val gs = hypot(tel.vNorth, tel.vEast)
+        val full = (gs * ALT_LAG_S).coerceIn(0.0, 20.0)
+        fun at(lead: Double): Double {
+            if (cmd.legLength < 0.5) return target.alt
+            val over = cmd.along + lead - cmd.legLength
+            if (over <= 0 || stop) {
+                val f = ((cmd.along + lead) / cmd.legLength).coerceIn(0.0, 1.0)
+                return start.alt + (target.alt - start.alt) * f
+            }
+            if (next == null) return target.alt
+            val nAlt = alt(next)
+            val nLen = Geo.distance(target.pos, next.pos)
+            if (nLen < 0.5) return target.alt
+            return target.alt + (nAlt - target.alt) * (over / nLen).coerceIn(0.0, 1.0)
+        }
+        val here = at(0.0)
+        val up = at(full)
+        return if (up >= here) up else at(full * 0.6)
+    }
+
     private fun send(vN: Double, vE: Double, alt: Double, yaw: Double) {
         lastCmdN = vN; lastCmdE = vE
         debug.cmdN = vN; debug.cmdE = vE; debug.altCmd = alt; debug.yawCmd = yaw
@@ -787,7 +831,10 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
 
     private suspend fun takePhoto(tel: Telemetry, gimbal: Double) {
         lastPhotoAt = System.currentTimeMillis()
-        Drone.shootPhoto().onFailure { notify("Foto falhou: ${it.message}") }.onSuccess {
+        // uma nova tentativa: a câmera recusou 1 de 3 fotos com -473 (alarme de tensão) com a bateria em 64%
+        var r = Drone.shootPhoto()
+        if (r.isFailure) { log("foto", "Foto recusada (${r.exceptionOrNull()?.message}); tentando de novo"); delay(400); r = Drone.shootPhoto() }
+        r.onFailure { notify("Foto falhou: ${it.message}") }.onSuccess {
             val p = tel.position ?: return@onSuccess
             progress.photos += PhotoRecord(++photoSeq, lastPhotoAt, p, tel.altitude, takeoffGround + tel.altitude, tel.yaw, gimbal)
             if (photoSeq % 10 == 0) progress.save()
@@ -843,6 +890,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     private fun scopeActive() = loop?.isActive != false
 
     companion object {
+        /** Constante de tempo da altitude do Mini 3 Pro em POSITION (s), medida no simulador. */
+        const val ALT_LAG_S = 2.5
         val ACTIVE = setOf(Phase.PREPARING, Phase.TAKING_OFF, Phase.CLIMBING, Phase.TRANSIT, Phase.DESCENDING, Phase.RUNNING, Phase.HOLD)
     }
 }

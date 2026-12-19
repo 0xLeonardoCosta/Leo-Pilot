@@ -72,6 +72,22 @@ class CoreTest {
         assertTrue(c.vEast > 0)
     }
 
+    @Test fun goToHoldIsStableNearPoint() {
+        // simula o drone com atraso de 0,5 s na velocidade: perto do ponto não pode oscilar
+        val target = LatLon(-1.468, -48.506)
+        var pos = Geo.offset(target, 0.0, 3.0)
+        var vE = 0.0; var vN = 0.0
+        var maxLate = 0.0
+        for (k in 0 until 300) {
+            val (cn, ce) = Guidance.goTo(pos, target, 2.0)
+            vN += (cn - vN) * 0.1 / 0.5; vE += (ce - vE) * 0.1 / 0.5
+            pos = Geo.offset(pos, vE * 0.1, vN * 0.1)
+            if (k > 150) maxLate = maxOf(maxLate, hypot(vN, vE))
+        }
+        assertTrue("parado no ponto: ${Geo.distance(pos, target)} m", Geo.distance(pos, target) < 0.2)
+        assertTrue("sem oscilar: $maxLate m/s", maxLate < 0.15)
+    }
+
     @Test fun directionAndObstacle() {
         assertEquals(0.0, Guidance.directionError(5.0, 0.0, 4.0, 0.0)!!, 1e-6)
         assertEquals(90.0, Guidance.directionError(5.0, 0.0, 0.0, 4.0)!!, 1e-6)
