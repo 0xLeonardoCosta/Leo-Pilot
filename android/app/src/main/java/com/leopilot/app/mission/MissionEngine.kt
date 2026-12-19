@@ -144,7 +144,18 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     private var lastCmdN = 0.0
     private var lastCmdE = 0.0
 
-    private val t: Telemetry get() = Drone.telemetry.value
+    /** Telemetria vista pelo motor. Com o simulador ligado, aplica as falhas injetadas pela bateria de testes. */
+    private val t: Telemetry get() {
+        val x = Drone.telemetry.value
+        if (!x.simulator) return x
+        val h = com.leopilot.app.testlab.TestHooks
+        return x.copy(
+            windSpeed = h.wind ?: x.windSpeed,
+            gpsSatellites = h.gps ?: x.gpsSatellites,
+            vNorth = if (h.flipVelocity) -x.vNorth else x.vNorth,
+            vEast = if (h.flipVelocity) -x.vEast else x.vEast,
+        )
+    }
     private fun stage(i: Int = _s.value.stage) = mission.stages[i]
     private fun stageWps(i: Int = _s.value.stage): List<Pair<Int, Waypoint>> =
         stage(i).segments.flatMapIndexed { si, sg -> sg.waypoints.map { si to it } }
@@ -336,6 +347,16 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         FailsafeAction.HOVER -> "pairar no lugar"
         FailsafeAction.LANDING -> "pousar no lugar"
         else -> "voltar para casa"
+    }
+
+    // ---------- usados pela bateria de testes (Simulador Claude) ----------
+    val options: FlightOptions get() = opts
+    fun updateOptions(o: FlightOptions) { opts = o }
+    /** Simula a queda do sinal (só no simulador). */
+    fun testSignalLoss() { if (Drone.telemetry.value.simulator) onSignalLost() }
+    /** Simula a volta do sinal (só no simulador). */
+    fun testSignalBack() {
+        if (Drone.telemetry.value.simulator && signalLost && t.isFlying) _s.update { it.copy(prompt = Prompt.SignalBack(failsafeName())) }
     }
 
     fun resetProgress() { progress.clear(); _s.update { it.copy(resume = null, checkpoint = null, photos = 0, doneWaypoints = 0) } }
@@ -619,7 +640,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             _s.update { it.copy(phase = Phase.HOLD, message = "Vento forte", prompt = Prompt.Wind(tel.windSpeed, opts.windMax)) }
             return true
         }
-        if (!ignoreGps && !tel.simulator && tel.gpsSatellites in 1 until opts.gpsMin) {
+        if (!ignoreGps && (!tel.simulator || com.leopilot.app.testlab.TestHooks.gps != null) && tel.gpsSatellites in 1 until opts.gpsMin) {
             hover(); saveResume(); log("gps", "GPS ${tel.gpsSatellites} satélites"); Alarm.alarm()
             _s.update { it.copy(phase = Phase.HOLD, message = "GPS fraco", prompt = Prompt.Gps(tel.gpsSatellites, opts.gpsMin)) }
             return true
@@ -633,9 +654,10 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // 3) Obstáculo à frente do movimento
         val ob = tel.obstacle
         val sp = hypot(lastCmdN, lastCmdE)
-        debug.obstacleAhead = if (ob != null) Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE) else Double.POSITIVE_INFINITY
-        // No simulador os sensores enxergam o ambiente real (mesa, parede): só registra, não para
-        if (opts.obstacleStop && !tel.simulator && ob != null && System.currentTimeMillis() - ob.time < 1500) {
+        val fakeOb = if (tel.simulator) com.leopilot.app.testlab.TestHooks.obstacle else null
+        debug.obstacleAhead = fakeOb ?: if (ob != null) Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE) else Double.POSITIVE_INFINITY
+        // No simulador os sensores enxergam o ambiente real (mesa, parede): só registra, não para (exceto obstáculo injetado pelo teste)
+        if (opts.obstacleStop && (fakeOb != null || (!tel.simulator && ob != null && System.currentTimeMillis() - ob.time < 1500))) {
             val d = debug.obstacleAhead
             if (d < max(opts.obstacleDistance, sp * 1.5 + 3)) {
                 hover(); saveResume(); log("obstaculo", "Obstáculo a %.1f m".format(d))
@@ -661,7 +683,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // 5) Folga sobre o terreno (proteção extra pelo modelo de elevação)
         val p = tel.position
         if (opts.terrainCheck && p != null && mission.agl && _s.value.phase == Phase.RUNNING) {
-            mission.groundAt(p)?.let { g ->
+            mission.groundAt(p)?.let { g0 ->
+                val g = g0 + if (tel.simulator) com.leopilot.app.testlab.TestHooks.groundBias else 0.0
                 val clear = takeoffGround + tel.altitude - g
                 if (clear < opts.terrainMinClearance) {
                     hover(); saveResume(); log("terreno", "Folga %.1f m".format(clear))

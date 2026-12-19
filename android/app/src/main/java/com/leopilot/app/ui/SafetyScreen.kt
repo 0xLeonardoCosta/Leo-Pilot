@@ -32,7 +32,7 @@ import com.leopilot.app.drone.Telemetry
 @Composable
 fun SafetyScreen(
     prefs: PilotPrefs, tel: Telemetry, missions: List<MissionItem>, selected: MissionItem?,
-    onChange: (PilotPrefs) -> Unit, onSimulator: (Boolean, MissionItem?) -> Unit, onBack: () -> Unit,
+    onChange: (PilotPrefs) -> Unit, onSimulator: (Boolean, MissionItem?) -> Unit, onBack: () -> Unit, onTestLab: () -> Unit,
 ) {
     var simAt by remember { mutableStateOf(selected ?: missions.firstOrNull()) }
     val p = prefs
@@ -54,6 +54,18 @@ fun SafetyScreen(
             Spacer(Modifier.height(10.dp))
 
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                // ================= SIMULADOR CLAUDE
+                Section(Icons.Default.Psychology, "Simulador Claude", "Bateria de testes automática de todas as funções", accent = Aero.Ember) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1.4f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Bullet("Testes escritos pelo Claude que o app executa sozinho no simulador: decolagem, eixos, altitude, rumo, missão sobre relevo, pausa, checkpoint, voo livre e volta ao ponto, RTH do drone, bateria, vento, GPS, raio, obstáculo, terreno, perda de sinal, troca de etapa e caixa preta.")
+                            Bullet("O relatório vai para o Google Drive; o Claude lê e corrige o que falhar.")
+                            Bullet("Hélices fora e ventilador ligado. Duração ~25 min.", warn = true)
+                        }
+                        AeroButton("Abrir Simulador Claude", Modifier.weight(1f), color = Aero.Sun, dark = Aero.Ember, icon = Icons.Default.Science) { onTestLab() }
+                    }
+                }
 
                 // ================= SIMULADOR
                 Section(Icons.Default.Science, "Simulador DJI", "Teste a missão inteira sem decolar de verdade", accent = Aero.Sun) {

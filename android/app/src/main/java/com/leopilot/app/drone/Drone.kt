@@ -283,6 +283,16 @@ object Drone {
         override fun onFailure(e: IDJIError) { if (c.isActive) c.resume(Result.failure(DjiException(e))) }
     }
 
+    /** Lê um valor do drone (null se falhar). */
+    suspend fun <T> read(info: DJIKeyInfo<T>): T? = suspendCancellableCoroutine { c ->
+        runCatching {
+            km.getValue(KeyTools.createKey(info), object : CommonCallbacks.CompletionCallbackWithParam<T> {
+                override fun onSuccess(v: T) { if (c.isActive) c.resume(v) }
+                override fun onFailure(e: IDJIError) { if (c.isActive) c.resume(null) }
+            })
+        }.onFailure { if (c.isActive) c.resume(null) }
+    }
+
     suspend fun takeoff() = action(FlightControllerKey.KeyStartTakeoff)
     suspend fun land() = action(FlightControllerKey.KeyStartAutoLanding)
     suspend fun stopLanding() = action(FlightControllerKey.KeyStopAutoLanding)

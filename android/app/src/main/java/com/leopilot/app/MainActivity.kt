@@ -81,7 +81,12 @@ class MainActivity : ComponentActivity() {
                     Screen.SAFETY -> com.leopilot.app.ui.SafetyScreen(prefs, tel, ui.missions, ui.selected,
                         onChange = { vm.updatePrefs(it) },
                         onSimulator = { on, at -> vm.toggleSimulator(on, at) },
-                        onBack = { vm.go(Screen.HOME) })
+                        onBack = { vm.go(Screen.HOME) },
+                        onTestLab = { vm.go(Screen.TESTLAB) })
+                    Screen.TESTLAB -> {
+                        val lab by vm.labState.collectAsState()
+                        com.leopilot.app.ui.TestLabScreen(lab, tel, onStart = { vm.startTestLab() }, onStop = { vm.stopTestLab() }, onBack = { vm.go(Screen.SAFETY) })
+                    }
                     Screen.PREFLIGHT -> ui.selected?.let { item ->
                         val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }
                         PreflightScreen(item, tel, prefs, es, vm.progress, analysis,

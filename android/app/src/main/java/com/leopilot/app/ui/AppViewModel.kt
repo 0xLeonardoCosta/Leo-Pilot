@@ -22,7 +22,7 @@ import org.json.JSONObject
 
 data class MissionItem(val mission: Mission, val driveFileId: String?)
 
-enum class Screen { HOME, PREFLIGHT, FLIGHT, SAFETY }
+enum class Screen { HOME, PREFLIGHT, FLIGHT, SAFETY, TESTLAB }
 
 data class UiState(
     val screen: Screen = Screen.HOME,
@@ -200,6 +200,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _ui.update { it.copy(selected = item, screen = Screen.PREFLIGHT) }
     }
+
+    // ---------------------------------------------------------------- Simulador Claude
+    private val lab by lazy {
+        com.leopilot.app.testlab.ClaudeTestLab(filesDir, flightOptions()) { files ->
+            for (f in files) drive.putLocalFile(null, f, when (f.extension) { "csv" -> "text/csv"; "json" -> "application/json"; else -> "text/markdown" })
+        }
+    }
+    val labState get() = lab.state
+
+    fun startTestLab() {
+        val at = _ui.value.selected?.mission?.refTakeoff ?: _ui.value.missions.firstOrNull()?.mission?.refTakeoff
+        lab.start(at)
+    }
+    fun stopTestLab() = lab.stop()
 
     fun latestAnalysis(item: MissionItem) = BlackBox.latestSuggestions(filesDir, item.mission.name)
 
