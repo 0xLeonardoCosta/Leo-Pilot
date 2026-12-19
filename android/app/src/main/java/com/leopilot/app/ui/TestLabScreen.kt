@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,7 +34,7 @@ fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: ()
     AeroSky {
         Row(Modifier.fillMaxSize().safeArea().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // ---------- painel de controle
-            Column(Modifier.width(360.dp).fillMaxHeight().aeroGlass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.width(380.dp).fillMaxHeight().aeroGlass().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onBack, enabled = !lab.running) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Aero.Ink) }
                     Icon(Icons.Default.Science, null, tint = Aero.Ember, modifier = Modifier.size(28.dp))
@@ -42,18 +44,17 @@ fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: ()
                         Text("Bateria de testes automática", fontSize = 12.sp, color = Aero.InkSoft)
                     }
                 }
-                Text("O app executa sozinho ${lab.cases.size} testes de todas as funções no simulador da DJI (o drone NÃO sai do chão). Ao terminar, o relatório e a caixa preta vão para o Google Drive para o Claude analisar e corrigir.",
+                Text("${lab.cases.size} testes automáticos no simulador (o drone não sai do lugar). O relatório vai para o Drive.",
                     fontSize = 12.sp, color = Aero.Ink, lineHeight = 16.sp)
                 if (!lab.running && !lab.finished) {
-                    Text("Antes de começar", fontWeight = FontWeight.Bold, color = Aero.Ink)
-                    CheckRow("Hélices REMOVIDAS", props) { props = it }
-                    CheckRow("Drone no chão, longe de cabos e pets", ground) { ground = it }
-                    CheckRow("Ventilador sobre o drone (resfriamento)", fan) { fan = it }
-                    Text("Drone ${if (tel.connected) "conectado" else "DESCONECTADO"} · bateria ${tel.battery}% (mín. 40%) · ${if (tel.isFlying) "NO AR" else "no chão"}",
-                        fontSize = 12.sp, color = if (tel.connected && tel.battery >= 40 && !tel.isFlying) Aero.LeafDark else Aero.Ruby)
-                    Text("Duração: ~25 min. Os motores vão girar. Mantenha o app aberto e a tela ligada.", fontSize = 11.sp, color = Aero.InkSoft)
                     AeroButton("Iniciar bateria de testes", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember, icon = Icons.Default.PlayArrow,
                         enabled = props && ground && tel.connected && tel.battery >= 40 && !tel.isFlying) { onStart() }
+                    Text("Drone ${if (tel.connected) "conectado" else "DESCONECTADO"} · bateria ${tel.battery}% (mín. 40%) · ${if (tel.isFlying) "NO AR" else "pousado"}",
+                        fontSize = 12.sp, color = if (tel.connected && tel.battery >= 40 && !tel.isFlying) Aero.LeafDark else Aero.Ruby)
+                    CheckRow("Hélices REMOVIDAS", props) { props = it }
+                    CheckRow("Drone pousado e estável, longe de cabos e pets", ground) { ground = it }
+                    CheckRow("Ventilador apontado para o drone", fan) { fan = it }
+                    Text("Marque os dois primeiros para liberar o botão. ~25 min; deixe o app aberto e a tela ligada.", fontSize = 11.sp, color = Aero.InkSoft)
                 } else {
                     val pass = lab.cases.count { it.status == TStatus.PASS }; val fail = lab.cases.count { it.status == TStatus.FAIL }
                     val done = lab.cases.count { it.status != TStatus.PENDING && it.status != TStatus.RUNNING }
@@ -70,7 +71,6 @@ fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: ()
                         AeroButton("Rodar de novo", Modifier.fillMaxWidth(), enabled = tel.connected && !tel.isFlying) { onStart() }
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 Text("Registro", fontWeight = FontWeight.Bold, color = Aero.Ink, fontSize = 13.sp)
                 val ls = rememberLazyListState()
                 LaunchedEffect(lab.log.size) { if (lab.log.isNotEmpty()) ls.animateScrollToItem(lab.log.size - 1) }
