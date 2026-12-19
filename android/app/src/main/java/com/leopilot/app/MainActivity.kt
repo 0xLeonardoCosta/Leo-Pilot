@@ -85,7 +85,14 @@ class MainActivity : ComponentActivity() {
                         onTestLab = { vm.go(Screen.TESTLAB) })
                     Screen.TESTLAB -> {
                         val lab by vm.labState.collectAsState()
-                        com.leopilot.app.ui.TestLabScreen(lab, tel, onStart = { vm.startTestLab() }, onStop = { vm.stopTestLab() }, onBack = { vm.go(Screen.SAFETY) })
+                        com.leopilot.app.ui.TestLabScreen(lab, tel, onStart = { vm.startTestLab() }, onStop = { vm.stopTestLab() }, onBack = { vm.go(Screen.SAFETY) },
+                            onResend = { vm.resendLabReports(this@MainActivity) },
+                            onShare = {
+                                val txt = vm.latestLabReport()
+                                if (txt == null) vm.toast("Nenhum relatório ainda") else startActivity(android.content.Intent.createChooser(
+                                    android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, txt)
+                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Leo Pilot — relatório do Simulador Claude"), "Enviar relatório"))
+                            })
                     }
                     Screen.PREFLIGHT -> ui.selected?.let { item ->
                         val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }

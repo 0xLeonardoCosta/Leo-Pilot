@@ -215,6 +215,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun stopTestLab() = lab.stop()
 
+    /** Arquivos da bateria e caixas-pretas das últimas 24 h, guardados no celular. */
+    fun labFiles(): List<java.io.File> {
+        val since = System.currentTimeMillis() - 24 * 3600_000L
+        return listOf(java.io.File(filesDir, "testlab"), java.io.File(filesDir, "blackbox"))
+            .flatMap { it.listFiles()?.toList() ?: emptyList() }.filter { it.lastModified() > since }.sortedBy { it.lastModified() }
+    }
+
+    fun latestLabReport(): String? = java.io.File(filesDir, "testlab").listFiles { f -> f.name.endsWith(".md") }?.maxByOrNull { it.lastModified() }?.readText()
+
+    /** Reenvia ao Drive (substitui pelo nome; pode repetir sem duplicar). */
+    fun resendLabReports(activity: android.app.Activity) = viewModelScope.launch {
+        val files = labFiles()
+        if (files.isEmpty()) { toast("Nenhum relatório guardado nas últimas 24 h"); return@launch }
+        runCatching {
+            for (f in files) drive.putLocalFile(activity, f, when (f.extension) { "csv" -> "text/csv"; "json" -> "application/json"; else -> "text/markdown" })
+        }.onSuccess { toast("${files.size} arquivo(s) enviados ao Google Drive") }
+            .onFailure { toast("Falha ao enviar: ${it.message} — toque em sincronizar (↻) na tela inicial e tente de novo") }
+    }
+
     fun latestAnalysis(item: MissionItem) = BlackBox.latestSuggestions(filesDir, item.mission.name)
 
     fun go(screen: Screen) = _ui.update { it.copy(screen = screen) }

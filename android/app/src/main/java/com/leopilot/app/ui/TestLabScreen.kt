@@ -27,7 +27,7 @@ import com.leopilot.app.testlab.TStatus
 
 /** Simulador Claude: bateria de testes automática que o Claude escreveu, rodando no simulador da DJI. */
 @Composable
-fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: () -> Unit, onBack: () -> Unit) {
+fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: () -> Unit, onBack: () -> Unit, onResend: () -> Unit, onShare: () -> Unit) {
     var props by remember { mutableStateOf(false) }
     var ground by remember { mutableStateOf(false) }
     var fan by remember { mutableStateOf(false) }
@@ -70,6 +70,10 @@ fun TestLabScreen(lab: LabState, tel: Telemetry, onStart: () -> Unit, onStop: ()
                         Text("Reinicie o drone antes de qualquer voo real.", fontSize = 12.sp, color = Aero.Ember, fontWeight = FontWeight.SemiBold)
                         AeroButton("Rodar de novo", Modifier.fillMaxWidth(), enabled = tel.connected && !tel.isFlying) { onStart() }
                     }
+                }
+                if (!lab.running) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AeroButton("Enviar relatórios ao Drive", Modifier.weight(1f), color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3), icon = Icons.Default.CloudUpload) { onResend() }
+                    AeroButton("Compartilhar", Modifier.weight(0.8f), color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3), icon = Icons.Default.Share) { onShare() }
                 }
                 Text("Registro", fontWeight = FontWeight.Bold, color = Aero.Ink, fontSize = 13.sp)
                 val ls = rememberLazyListState()
