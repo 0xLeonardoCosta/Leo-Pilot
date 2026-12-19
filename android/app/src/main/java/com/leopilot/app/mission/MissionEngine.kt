@@ -173,7 +173,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     /** "Continuar mesmo assim" depois de um alerta de vento, GPS ou distância: desliga só aquele alerta neste voo. */
     fun continueAnyway(p: Prompt) {
         when (p) { is Prompt.Wind -> ignoreWind = true; is Prompt.Gps -> ignoreGps = true; is Prompt.Distance -> ignoreDistance = true; else -> {} }
-        _s.update { it.copy(prompt = null, phase = Phase.RUNNING) }
+        _s.update { it.copy(prompt = null) }
         resume()
     }
 
@@ -184,7 +184,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             var prevMode = ""
             Drone.telemetry.collect { tel ->
                 val mode = tel.flightMode
-                if (mode != prevMode && (mode == "GO_HOME" || mode == "AUTO_LANDING") && _s.value.phase in ACTIVE) onDroneTookOver(mode == "AUTO_LANDING", tel)
+                if (mode != prevMode && (mode == "GO_HOME" || mode == "AUTO_LANDING") &&
+                    (_s.value.phase in ACTIVE || _s.value.prompt is Prompt.ControlLost)) onDroneTookOver(mode == "AUTO_LANDING", t)
                 prevMode = mode
                 val conn = tel.connected
                 if (prev && !conn && (_s.value.phase in ACTIVE || _s.value.phase == Phase.STAGE_DONE)) onSignalLost()
@@ -215,6 +216,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     fun start(from: MissionCursor, options: FlightOptions) {
         if (loop?.isActive == true) return
         opts = options
+        ignoreWind = false; ignoreGps = false; ignoreDistance = false; batteryWarned = false
         loop = scope.launch { runCatching { runMission(from) }.onFailure { fail(it) } }
     }
 
@@ -318,10 +320,14 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     }
 
     /** O drone entrou em RTH ou pouso por conta própria (bateria, sinal, botão do controle...). */
-    private fun onDroneTookOver(landing: Boolean, tel: Telemetry) {
+    private fun onDroneTookOver(landing: Boolean, tel: Telemetry, sdkReason: String = "") {
+        if (_s.value.prompt is Prompt.DroneTookOver) return // já tratado
         loop?.cancel()
         saveResume(); onLeg = false
         val reason = when {
+            sdkReason == "RC_ONE_KEY_GO_HOME" -> "Motivo: botão RTH do controle pressionado."
+            sdkReason == "BATTERY_SUPER_LOW_LANDING" -> "Motivo: bateria CRÍTICA do drone (${tel.battery}%). Não cancele: deixe pousar."
+            sdkReason == "BATTERY_LOW_GO_HOME" -> "Motivo: retorno por bateria baixa do próprio drone (${tel.battery}%, ${tel.voltage} mV)."
             tel.seriousLowBatteryWarning -> "Motivo: alerta de bateria CRÍTICA do drone (${tel.battery}%, célula mais fraca ${tel.cellMin} mV). Não cancele: deixe pousar."
             tel.lowBatteryWarning || tel.smartRthState == "EXECUTED" -> "Motivo: proteção de bateria do próprio drone (${tel.battery}%, ${tel.voltage} mV). A DJI considera a TENSÃO das células, não só a porcentagem."
             signalLost || tel.isFailSafe -> "Motivo: perda de sinal (ação de segurança do drone)."
@@ -375,7 +381,6 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         Drone.setLowBatteryRth(true)
         Drone.setHeightLimit(opts.heightLimit).onFailure { notify("Limite de altura não gravado: ${it.message}") }
         Drone.setDistanceLimit(opts.distanceLimit > 0, opts.distanceLimit.coerceIn(15, 8000)).onFailure { notify("Limite de distância não gravado: ${it.message}") }
-        ignoreWind = false; ignoreGps = false; ignoreDistance = false
         when (mission.settings.captureMode) {
             "photo" -> Drone.setPhotoResolution(stage(from.stage).segments.firstOrNull()?.photo?.resolution ?: mission.settings.resolution)
                 .onFailure { notify("Não foi possível ajustar a resolução: ${it.message}") }
@@ -701,6 +706,12 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         if (_s.value.phase !in ACTIVE && _s.value.phase != Phase.STAGE_DONE) return
         loop?.cancel()
         saveResume()
+        // O drone tirou o controle para voltar ou pousar: trata como "drone assumiu" (com o motivo)
+        if (reason in setOf("RC_ONE_KEY_GO_HOME", "BATTERY_LOW_GO_HOME", "BATTERY_SUPER_LOW_LANDING") || t.flightMode == "GO_HOME" || t.flightMode == "AUTO_LANDING") {
+            onLeg = false
+            onDroneTookOver(reason == "BATTERY_SUPER_LOW_LANDING" || t.flightMode == "AUTO_LANDING", t, reason)
+            return
+        }
         val text = when (reason) {
             "RC_PAUSE_STOP" -> "Botão de pausa do RC-N1 pressionado."
             "RC_SWITCH" -> "Seletor de modo do RC-N1 mudou."
