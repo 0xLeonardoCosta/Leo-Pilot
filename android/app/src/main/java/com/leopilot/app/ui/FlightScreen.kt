@@ -101,31 +101,31 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
             // ===== trilho esquerdo: comandos da missão em posições FIXAS (nada muda de lugar)
             //  1 pausar/retomar · 2 checkpoint (roxo) · 3 manual · 4 cancelar (separado, embaixo)
             val off = Color(0xFF6B7B8C)
-            Column(Modifier.align(Alignment.TopStart).padding(top = 108.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.align(Alignment.TopStart).padding(top = 104.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val canPause = es.phase in MissionEngine.ACTIVE - Phase.HOLD
                 val canResume = es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.ERROR, Phase.RTH)
                 when {
-                    canPause -> Labeled(help, "Pausar", "Para no ar e salva o ponto") { AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 50.dp) { engine.pause() } }
-                    canResume -> Labeled(help, "Retomar missão", "Continua de onde parou") { AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 50.dp) { engine.resume() } }
-                    else -> Labeled(help, "Pausar", "Disponível com a missão em andamento") { AeroBubble(Icons.Default.Pause, off, "Pausar (indisponível)", 50.dp) {} }
+                    canPause -> Labeled(help, "Pausar", "Para no ar e salva o ponto") { AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 46.dp) { engine.pause() } }
+                    canResume -> Labeled(help, "Retomar missão", "Continua de onde parou") { AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 46.dp) { engine.resume() } }
+                    else -> Labeled(help, "Pausar", "Disponível com a missão em andamento") { AeroBubble(Icons.Default.Pause, off, "Pausar (indisponível)", 46.dp) {} }
                 }
                 // Botão roxo: 1º toque cria o checkpoint (salva a posição e paira); com checkpoint salvo, volta a ele e continua
                 val cpSaved = es.checkpoint != null && es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.RTH, Phase.ERROR)
                 when {
                     cpSaved -> Labeled(help, "Voltar ao checkpoint", "Vai ao ponto roxo e continua a linha") {
-                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 50.dp) { engine.resume() }
+                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 46.dp) { engine.resume() }
                     }
                     tel.isFlying -> Labeled(help, "Criar checkpoint", "Salva este ponto e paira") {
-                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 50.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
+                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
                     }
-                    else -> Labeled(help, "Checkpoint", "Disponível com o drone no ar") { AeroBubble(Icons.Default.Flag, off, "Checkpoint (indisponível)", 50.dp) {} }
+                    else -> Labeled(help, "Checkpoint", "Disponível com o drone no ar") { AeroBubble(Icons.Default.Flag, off, "Checkpoint (indisponível)", 46.dp) {} }
                 }
                 Labeled(help, "Controle manual", "Devolve os sticks (mexer neles também)") {
-                    AeroBubble(Icons.Default.PanTool, if (tel.isFlying) Aero.Sun else off, "Controle manual", 50.dp) { if (tel.isFlying) engine.takeManual() }
+                    AeroBubble(Icons.Default.PanTool, if (tel.isFlying) Aero.Sun else off, "Controle manual", 46.dp) { if (tel.isFlying) engine.takeManual() }
                 }
                 Spacer(Modifier.height(6.dp))
                 Labeled(help, "Cancelar e voltar para casa", "Para a missão, salva o ponto e faz RTH") {
-                    AeroBubble(Icons.Default.Stop, Aero.Ruby, "Cancelar e voltar para casa", 50.dp) { confirmCancel = true }
+                    AeroBubble(Icons.Default.Stop, Aero.Ruby, "Cancelar e voltar para casa", 46.dp) { confirmCancel = true }
                 }
             }
 
