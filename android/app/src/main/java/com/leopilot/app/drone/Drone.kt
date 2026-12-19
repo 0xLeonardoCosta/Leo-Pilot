@@ -280,6 +280,12 @@ object Drone {
     suspend fun setFailsafe(a: FailsafeAction) = set(FlightControllerKey.KeyFailsafeAction, a)
     suspend fun setGoHomeHeight(m: Int) = set(FlightControllerKey.KeyGoHomeHeight, m)
     suspend fun setLowBatteryRth(enabled: Boolean) = set(FlightControllerKey.KeyLowBatteryRTHEnabled, enabled)
+    suspend fun setHeightLimit(m: Int) = set(FlightControllerKey.KeyHeightLimit, m)
+    suspend fun setDistanceLimit(enabled: Boolean, m: Int): Result<Unit> {
+        val r = set(FlightControllerKey.KeyDistanceLimitEnabled, enabled)
+        return if (enabled) set(FlightControllerKey.KeyDistanceLimit, m) else r
+    }
+    suspend fun setLowBatteryWarning(pct: Int) = set(FlightControllerKey.KeyLowBatteryWarningThreshold, pct)
 
     /** 12 MP = PHOTO_NORMAL; 48 MP = PHOTO_HIGH_RESOLUTION (quando o drone aceitar). */
     suspend fun setPhotoResolution(res: String): Result<Unit> =

@@ -200,6 +200,12 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                             AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
                             AeroButton("Voltar para casa", Modifier.fillMaxWidth(), color = Color(0xFFFF6B6B), dark = Aero.Ruby) { engine.returnHome() }
                         }
+                        is Prompt.Wind, is Prompt.Gps, is Prompt.Distance -> {
+                            AeroButton("Voltar para casa (RTH)", Modifier.fillMaxWidth(), color = Color(0xFFFF6B6B), dark = Aero.Ruby) { engine.returnHome() }
+                            AeroButton("Pairar aqui (checkpoint)", Modifier.fillMaxWidth(), color = Color(0xFF9575CD), dark = Color(0xFF5E35B1)) { engine.holdHere("Checkpoint após alerta") }
+                            AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
+                            AeroButton("Continuar mesmo assim", Modifier.fillMaxWidth(), color = Color(0xFF8FA3B8), dark = Color(0xFF5B6F86)) { engine.continueAnyway(p) }
+                        }
                         is Prompt.OutsideTerrain -> AeroButton("Entendi") { engine.dismissPrompt() }
                         is Prompt.ControlLost -> AeroButton("OK") { engine.dismissPrompt() }
                     }

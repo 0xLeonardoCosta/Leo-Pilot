@@ -22,7 +22,7 @@ import org.json.JSONObject
 
 data class MissionItem(val mission: Mission, val driveFileId: String?)
 
-enum class Screen { HOME, PREFLIGHT, FLIGHT }
+enum class Screen { HOME, PREFLIGHT, FLIGHT, SAFETY }
 
 data class UiState(
     val screen: Screen = Screen.HOME,
@@ -34,14 +34,33 @@ data class UiState(
     val toast: String? = null,
 )
 
-/** Preferências do piloto. */
+/** Preferências de segurança do piloto (Central de Segurança). */
 data class PilotPrefs(
     val simulator: Boolean = false,
+    // antes de decolar
+    val takeoffBatteryMin: Int = 60,
+    val gpsMin: Int = 10,
+    val blockPreflight: Boolean = true,
+    // bateria
     val batteryMin: Int = 30,
-    val obstacleStop: Boolean = true,
-    val terrainMinClearance: Int = 15,
-    val failsafe: String = "GOHOME",
     val autoRthOnBattery: Boolean = true,
+    val batteryWarnMargin: Int = 10,
+    // retorno
+    val failsafe: String = "GOHOME",
+    val rthAuto: Boolean = true,
+    val rthHeight: Int = 60,
+    // limites
+    val heightLimit: Int = 120,
+    val distanceLimitOn: Boolean = true,
+    val distanceLimit: Int = 1500,
+    // obstáculos e terreno
+    val obstacleStop: Boolean = true,
+    val obstacleDistance: Int = 6,
+    val terrainCheck: Boolean = true,
+    val terrainMinClearance: Int = 15,
+    // clima e sinal
+    val windMax: Int = 10,
+    val signalWarn: Int = 40,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -66,20 +85,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init { loadLocal() }
 
-    private fun loadPrefs() = PilotPrefs(
-        simulator = sp.getBoolean("simulator", false),
-        batteryMin = sp.getInt("batteryMin", 30),
-        obstacleStop = sp.getBoolean("obstacleStop", true),
-        terrainMinClearance = sp.getInt("terrainMin", 15),
-        failsafe = sp.getString("failsafe", "GOHOME") ?: "GOHOME",
-        autoRthOnBattery = sp.getBoolean("autoRth", true),
-    )
+    private fun loadPrefs(): PilotPrefs {
+        val j = runCatching { JSONObject(sp.getString("safety", "{}")!!) }.getOrDefault(JSONObject())
+        val d = PilotPrefs()
+        fun i(k: String, v: Int) = j.optInt(k, v)
+        fun b(k: String, v: Boolean) = j.optBoolean(k, v)
+        return PilotPrefs(
+            simulator = sp.getBoolean("simulator", false),
+            takeoffBatteryMin = i("takeoffBatteryMin", d.takeoffBatteryMin), gpsMin = i("gpsMin", d.gpsMin), blockPreflight = b("blockPreflight", d.blockPreflight),
+            batteryMin = i("batteryMin", sp.getInt("batteryMin", d.batteryMin)), autoRthOnBattery = b("autoRth", sp.getBoolean("autoRth", d.autoRthOnBattery)),
+            batteryWarnMargin = i("batteryWarnMargin", d.batteryWarnMargin),
+            failsafe = j.optString("failsafe", sp.getString("failsafe", d.failsafe) ?: d.failsafe), rthAuto = b("rthAuto", d.rthAuto), rthHeight = i("rthHeight", d.rthHeight),
+            heightLimit = i("heightLimit", d.heightLimit), distanceLimitOn = b("distanceLimitOn", d.distanceLimitOn), distanceLimit = i("distanceLimit", d.distanceLimit),
+            obstacleStop = b("obstacleStop", sp.getBoolean("obstacleStop", d.obstacleStop)), obstacleDistance = i("obstacleDistance", d.obstacleDistance),
+            terrainCheck = b("terrainCheck", d.terrainCheck), terrainMinClearance = i("terrainMin", sp.getInt("terrainMin", d.terrainMinClearance)),
+            windMax = i("windMax", d.windMax), signalWarn = i("signalWarn", d.signalWarn),
+        )
+    }
 
     fun updatePrefs(p: PilotPrefs) {
         _prefs.value = p
-        sp.edit().putBoolean("simulator", p.simulator).putInt("batteryMin", p.batteryMin).putBoolean("obstacleStop", p.obstacleStop)
-            .putInt("terrainMin", p.terrainMinClearance).putString("failsafe", p.failsafe).putBoolean("autoRth", p.autoRthOnBattery)
-            .putBoolean("driveOn", sp.getBoolean("driveOn", false)).apply()
+        val j = JSONObject()
+            .put("takeoffBatteryMin", p.takeoffBatteryMin).put("gpsMin", p.gpsMin).put("blockPreflight", p.blockPreflight)
+            .put("batteryMin", p.batteryMin).put("autoRth", p.autoRthOnBattery).put("batteryWarnMargin", p.batteryWarnMargin)
+            .put("failsafe", p.failsafe).put("rthAuto", p.rthAuto).put("rthHeight", p.rthHeight)
+            .put("heightLimit", p.heightLimit).put("distanceLimitOn", p.distanceLimitOn).put("distanceLimit", p.distanceLimit)
+            .put("obstacleStop", p.obstacleStop).put("obstacleDistance", p.obstacleDistance)
+            .put("terrainCheck", p.terrainCheck).put("terrainMin", p.terrainMinClearance)
+            .put("windMax", p.windMax).put("signalWarn", p.signalWarn)
+        sp.edit().putString("safety", j.toString()).putBoolean("simulator", p.simulator).apply()
     }
 
     val driveWasConnected get() = sp.getBoolean("driveOn", false)
@@ -179,13 +213,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             failsafe = runCatching { FailsafeAction.valueOf(p.failsafe) }.getOrDefault(FailsafeAction.GOHOME),
             batteryMin = p.batteryMin,
             autoRthOnBattery = p.autoRthOnBattery,
+            batteryWarnMargin = p.batteryWarnMargin,
             obstacleStop = p.obstacleStop,
+            obstacleDistance = p.obstacleDistance.toDouble(),
+            terrainCheck = p.terrainCheck,
             terrainMinClearance = p.terrainMinClearance.toDouble(),
+            rthFixed = if (p.rthAuto) null else p.rthHeight,
+            heightLimit = p.heightLimit,
+            distanceLimit = if (p.distanceLimitOn) p.distanceLimit else 0,
+            windMax = p.windMax.toDouble(),
+            gpsMin = p.gpsMin,
+            signalWarn = p.signalWarn,
         )
     }
 
-    fun toggleSimulator(on: Boolean) = viewModelScope.launch {
-        val m = _ui.value.selected?.mission
+    fun toggleSimulator(on: Boolean, at: MissionItem? = null) = viewModelScope.launch {
+        val m = at?.mission ?: _ui.value.selected?.mission
         val at = m?.refTakeoff ?: Drone.telemetry.value.position
         val r = if (on) { if (at == null) Result.failure(IllegalStateException("Abra uma missão para simular no local dela")) else Drone.startSimulator(at) } else Drone.stopSimulator()
         r.onSuccess { updatePrefs(_prefs.value.copy(simulator = on)); toast(if (on) "Simulador ligado — tire as hélices!" else "Simulador desligado") }

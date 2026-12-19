@@ -48,9 +48,13 @@ fun PreflightScreen(
 
             Text("Checklist", fontWeight = FontWeight.Bold, color = Aero.Ink)
             val inGrid = (tel.home ?: tel.position)?.let { m.groundAt(it) != null }
-            Check("Drone conectado", tel.connected)
-            Check("GPS: ${tel.gpsSatellites} satélites", tel.gpsSatellites >= 10 || tel.simulator)
-            Check("Bateria ${tel.battery}%", tel.battery >= prefs.batteryMin + 20)
+            val okConn = tel.connected
+            val okGps = tel.gpsSatellites >= prefs.gpsMin || tel.simulator
+            val okBat = tel.battery >= prefs.takeoffBatteryMin
+            val blocked = prefs.blockPreflight && !(okConn && okGps && okBat)
+            Check("Drone conectado", okConn)
+            Check("GPS: ${tel.gpsSatellites} satélites (mínimo ${prefs.gpsMin})", okGps)
+            Check("Bateria ${tel.battery}% (mínimo para decolar ${prefs.takeoffBatteryMin}%)", okBat)
             Check(if (inGrid == null) "Posição do drone desconhecida" else if (inGrid) "Decolagem dentro do terreno da missão" else "Decolagem FORA do terreno da missão", inGrid == true)
             Check("Dados de obstáculo ${if (tel.obstacle != null) "recebidos" else "não recebidos (sem parada por obstáculo)"}", tel.obstacle != null)
             if (tel.simulator) Text("⚠ Simulador ligado", color = Danger, fontWeight = FontWeight.Bold)
@@ -58,7 +62,7 @@ fun PreflightScreen(
             HorizontalDivider()
             if (resume != null) {
                 Text("Ponto salvo: etapa ${resume.stage + 1}, waypoint ${resume.wp + 1}", fontWeight = FontWeight.Medium, color = Blue)
-                AeroButton("RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark) { askFailsafe = resume }
+                AeroButton("RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark, enabled = !blocked) { askFailsafe = resume }
             }
             if (m.stages.size > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,7 +73,8 @@ fun PreflightScreen(
                 }
                 Text(m.stages[stageChoice].segments.joinToString { it.name }, fontSize = 12.sp, color = Color.Gray)
             }
-            AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember) { askFailsafe = MissionCursor(stageChoice, 0, 0) }
+            if (blocked) Text("Início bloqueado pelo checklist (Central de Segurança → \"Bloquear o início\").", fontSize = 12.sp, color = Danger)
+            AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember, enabled = !blocked) { askFailsafe = MissionCursor(stageChoice, 0, 0) }
             AeroButton("Tela de voo (vídeo e controle)", Modifier.fillMaxWidth()) { onFlightView() }
             AeroButton("Baixar mapa offline da área", Modifier.fillMaxWidth(), color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3)) { mapHandle?.let(onOfflineMap) }
 
@@ -110,9 +115,10 @@ fun PreflightScreen(
             text = { Text("Sem sinal, o celular não comanda mais o drone. O que ele deve fazer sozinho?") },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.GOHOME) }) { Text("VOLTAR PARA CASA (recomendado)") }
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.HOVER) }) { Text("PAIRAR NO LUGAR") }
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.LANDING) }) { Text("POUSAR NO LUGAR") }
+                    val pre = prefs.failsafe
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.GOHOME) }) { Text((if (pre == "GOHOME") "✔ " else "") + "VOLTAR PARA CASA (recomendado)") }
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.HOVER) }) { Text((if (pre == "HOVER") "✔ " else "") + "PAIRAR NO LUGAR") }
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.LANDING) }) { Text((if (pre == "LANDING") "✔ " else "") + "POUSAR NO LUGAR") }
                 }
             },
             dismissButton = { TextButton(onClick = { askFailsafe = null }) { Text("Cancelar") } },

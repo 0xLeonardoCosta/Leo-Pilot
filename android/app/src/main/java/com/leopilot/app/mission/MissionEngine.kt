@@ -54,6 +54,9 @@ sealed class Prompt(val title: String, val message: String) {
     class Direction(err: Double) : Prompt("Direção não confere", "O drone não se moveu na direção comandada (erro de ${err.toInt()}°). A missão foi parada por segurança. Assuma o controle.")
     class Terrain(clear: Double) : Prompt("Perto do terreno", "Altura estimada acima do solo: ${clear.toInt()} m. O drone parou. Assuma o controle ou retome se for seguro.")
     class SignalBack(failsafe: String) : Prompt("Sinal do controle voltou", "Durante a falta de sinal o drone executou: $failsafe. O ponto da missão foi salvo. O que fazer agora?")
+    class Wind(v: Double, max: Double) : Prompt("Vento forte: ${"%.1f".format(v)} m/s", "O limite configurado é ${max.toInt()} m/s. O drone parou e está pairando. Com vento forte as fotos borram, a bateria acaba mais rápido e o retorno fica mais difícil.")
+    class Gps(n: Int, min: Int) : Prompt("GPS fraco: $n satélites", "O mínimo configurado é $min. Com poucos satélites a posição fica imprecisa e o drone pode derivar. O drone parou e está pairando.")
+    class Distance(d: Double, max: Int) : Prompt("Limite de distância: ${d.toInt()} m da casa", "O raio máximo configurado é $max m. O drone parou antes de ir mais longe.")
     class OutsideTerrain : Prompt("Decolagem fora do terreno da missão", "O ponto de decolagem está fora da área de terreno baixada no planejamento. As altitudes vão usar o solo da decolagem planejada, o que pode estar errado. Continue só se o relevo for parecido.")
 }
 
@@ -76,11 +79,24 @@ data class EngineState(
 /** Opções escolhidas pelo piloto antes de cada voo. */
 data class FlightOptions(
     val failsafe: FailsafeAction = FailsafeAction.GOHOME,
-    /** Bateria mínima para continuar (%), além do cálculo do próprio drone. */
+    /** Reserva de bateria (%): ao chegar nela a missão para e o drone volta. */
     val batteryMin: Int = 30,
     val autoRthOnBattery: Boolean = true,
+    /** Aviso sonoro quando faltar esta margem (%) para a reserva. */
+    val batteryWarnMargin: Int = 10,
     val obstacleStop: Boolean = true,
+    /** Distância mínima de parada por obstáculo (m); cresce com a velocidade. */
+    val obstacleDistance: Double = 6.0,
+    val terrainCheck: Boolean = true,
     val terrainMinClearance: Double = 15.0,
+    /** Altura de retorno fixa (m) ou null = automática (acima do terreno da missão). */
+    val rthFixed: Int? = null,
+    val heightLimit: Int = 120,
+    /** Raio máximo a partir da casa (m); 0 = sem limite. */
+    val distanceLimit: Int = 1500,
+    val windMax: Double = 10.0,
+    val gpsMin: Int = 10,
+    val signalWarn: Int = 40,
 )
 
 /** Valores internos do controle, lidos pela caixa preta. */
@@ -128,6 +144,18 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         stage(i).segments.flatMapIndexed { si, sg -> sg.waypoints.map { si to it } }
 
     private var signalLost = false
+    private var ignoreWind = false
+    private var ignoreGps = false
+    private var ignoreDistance = false
+    private var batteryWarned = false
+    private var signalWarnedAt = 0L
+
+    /** "Continuar mesmo assim" depois de um alerta de vento, GPS ou distância: desliga só aquele alerta neste voo. */
+    fun continueAnyway(p: Prompt) {
+        when (p) { is Prompt.Wind -> ignoreWind = true; is Prompt.Gps -> ignoreGps = true; is Prompt.Distance -> ignoreDistance = true; else -> {} }
+        _s.update { it.copy(prompt = null, phase = Phase.RUNNING) }
+        resume()
+    }
 
     init {
         // Perda e volta do sinal do controle (o enlace com o drone cai e volta)
@@ -283,6 +311,9 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // 1) Segurança e câmera
         Drone.setFailsafe(opts.failsafe)
         Drone.setLowBatteryRth(true)
+        Drone.setHeightLimit(opts.heightLimit).onFailure { notify("Limite de altura não gravado: ${it.message}") }
+        Drone.setDistanceLimit(opts.distanceLimit > 0, opts.distanceLimit.coerceIn(15, 8000)).onFailure { notify("Limite de distância não gravado: ${it.message}") }
+        ignoreWind = false; ignoreGps = false; ignoreDistance = false
         when (mission.settings.captureMode) {
             "photo" -> Drone.setPhotoResolution(stage(from.stage).segments.firstOrNull()?.photo?.resolution ?: mission.settings.resolution)
                 .onFailure { notify("Não foi possível ajustar a resolução: ${it.message}") }
@@ -320,7 +351,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // Altitude de transporte e de retorno: acima de todo o terreno da missão + altura de voo + folga
         val maxTarget = mission.allWaypoints.maxOf { mission.targetAlt(it, takeoffGround) }
         transitAlt = ceil(max(maxTarget, mission.maxGround - takeoffGround + mission.settings.altitude) + 10).coerceIn(20.0, 120.0)
-        Drone.setGoHomeHeight(transitAlt.toInt()).onFailure { notify("Altura de RTH não ajustada: ${it.message}") }
+        val rthH = (opts.rthFixed?.toDouble() ?: transitAlt).coerceIn(20.0, opts.heightLimit.toDouble())
+        Drone.setGoHomeHeight(rthH.toInt()).onFailure { notify("Altura de RTH não ajustada: ${it.message}") }
 
         // 4) Assume o controle
         Drone.enableVirtualStick().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
@@ -509,6 +541,13 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         }
         // 2) Bateria
         val limit = max(opts.batteryMin, if (tel.batteryNeededToGoHome > 0) tel.batteryNeededToGoHome + 10 else 0)
+        if (!batteryWarned && tel.battery in 0..(limit + opts.batteryWarnMargin)) {
+            batteryWarned = true; Alarm.beep(3); notify("Bateria em ${tel.battery}% — a missão para em $limit%")
+        }
+        // sinal fraco: só avisa (no máximo a cada 20 s)
+        if (tel.signal in 0 until opts.signalWarn && System.currentTimeMillis() - signalWarnedAt > 20_000) {
+            signalWarnedAt = System.currentTimeMillis(); Alarm.beep(2); notify("Sinal do rádio fraco: ${tel.signal}% — aproxime-se ou suba")
+        }
         if (tel.battery in 0..limit) {
             saveResume(); log("bateria_baixa", "Bateria ${tel.battery}% (limite $limit%)")
             Alarm.alarm()
@@ -518,6 +557,23 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         }
         // Daqui para baixo: só quando o drone está se movendo pela missão (não redispara enquanto pausado)
         if (_s.value.phase == Phase.HOLD || _s.value.phase == Phase.STAGE_DONE) return false
+        // Vento, GPS e distância: param e perguntam
+        if (!ignoreWind && tel.windSpeed > opts.windMax) {
+            hover(); saveResume(); log("vento", "Vento %.1f m/s".format(tel.windSpeed)); Alarm.alarm()
+            _s.update { it.copy(phase = Phase.HOLD, message = "Vento forte", prompt = Prompt.Wind(tel.windSpeed, opts.windMax)) }
+            return true
+        }
+        if (!ignoreGps && !tel.simulator && tel.gpsSatellites in 1 until opts.gpsMin) {
+            hover(); saveResume(); log("gps", "GPS ${tel.gpsSatellites} satélites"); Alarm.alarm()
+            _s.update { it.copy(phase = Phase.HOLD, message = "GPS fraco", prompt = Prompt.Gps(tel.gpsSatellites, opts.gpsMin)) }
+            return true
+        }
+        val homeD = if (tel.position != null && tel.home != null) Geo.distance(tel.position, tel.home) else 0.0
+        if (!ignoreDistance && opts.distanceLimit > 0 && homeD > opts.distanceLimit) {
+            hover(); saveResume(); log("distancia", "%.0f m da casa".format(homeD)); Alarm.alarm()
+            _s.update { it.copy(phase = Phase.HOLD, message = "Limite de distância", prompt = Prompt.Distance(homeD, opts.distanceLimit)) }
+            return true
+        }
         // 3) Obstáculo à frente do movimento
         val ob = tel.obstacle
         val sp = hypot(lastCmdN, lastCmdE)
@@ -525,7 +581,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // No simulador os sensores enxergam o ambiente real (mesa, parede): só registra, não para
         if (opts.obstacleStop && !tel.simulator && ob != null && System.currentTimeMillis() - ob.time < 1500) {
             val d = debug.obstacleAhead
-            if (d < max(6.0, sp * 1.5 + 3)) {
+            if (d < max(opts.obstacleDistance, sp * 1.5 + 3)) {
                 hover(); saveResume(); log("obstaculo", "Obstáculo a %.1f m".format(d))
                 Alarm.alarm()
                 _s.update { it.copy(phase = Phase.HOLD, message = "Obstáculo detectado", prompt = Prompt.Obstacle(d)) }
@@ -548,7 +604,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         } else dirErrSince = 0L
         // 5) Folga sobre o terreno (proteção extra pelo modelo de elevação)
         val p = tel.position
-        if (p != null && mission.agl && _s.value.phase == Phase.RUNNING) {
+        if (opts.terrainCheck && p != null && mission.agl && _s.value.phase == Phase.RUNNING) {
             mission.groundAt(p)?.let { g ->
                 val clear = takeoffGround + tel.altitude - g
                 if (clear < opts.terrainMinClearance) {

@@ -36,8 +36,7 @@ val OkGreen = Aero.LeafDark
 val Danger = Aero.Ruby
 
 @Composable
-fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onPrefs: (PilotPrefs) -> Unit, onSimulator: (Boolean) -> Unit) {
-    var showSettings by remember { mutableStateOf(false) }
+fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit) {
     AeroSky {
         Row(Modifier.fillMaxSize().safeArea().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Painel de status (vidro)
@@ -60,7 +59,7 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Aero.Sun, Aero.Ember))).padding(10.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                AeroButton("Segurança e simulador", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { showSettings = true }
+                AeroButton("Central de Segurança e simulador", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { onSafety() }
             }
             // Missões
             Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -94,7 +93,6 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
             }
         }
     }
-    if (showSettings) SettingsDialog(prefs, tel.simulator, onDismiss = { showSettings = false }, onSave = { onPrefs(it); showSettings = false }, onSimulator = onSimulator)
 }
 
 @Composable
@@ -109,30 +107,6 @@ fun StatusRow(title: String, ok: Boolean, detail: String) {
             Text(detail, color = Aero.InkSoft, fontSize = 12.sp)
         }
     }
-}
-
-@Composable
-fun SettingsDialog(p: PilotPrefs, simOn: Boolean, onDismiss: () -> Unit, onSave: (PilotPrefs) -> Unit, onSimulator: (Boolean) -> Unit) {
-    var s by remember { mutableStateOf(p) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFFF4FBFF),
-        shape = RoundedCornerShape(26.dp),
-        title = { Text("Segurança do voo", fontWeight = FontWeight.Bold, color = Aero.Ink) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                NumberRow("Bateria mínima para continuar (%)", s.batteryMin, 15..60) { s = s.copy(batteryMin = it) }
-                SwitchRow("RTH automático com bateria baixa", s.autoRthOnBattery) { s = s.copy(autoRthOnBattery = it) }
-                SwitchRow("Parar ao detectar obstáculo", s.obstacleStop) { s = s.copy(obstacleStop = it) }
-                NumberRow("Folga mínima sobre o terreno (m)", s.terrainMinClearance, 5..60) { s = s.copy(terrainMinClearance = it) }
-                HorizontalDivider()
-                SwitchRow("Simulador DJI (hélices fora!)", simOn) { onSimulator(it) }
-                Text("O simulador roda a missão dentro do drone, sem decolar de verdade. Abra a missão antes de ligar.", fontSize = 12.sp, color = Aero.InkSoft)
-            }
-        },
-        confirmButton = { AeroButton("Salvar") { onSave(s) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Aero.InkSoft) } },
-    )
 }
 
 @Composable

@@ -77,8 +77,11 @@ class MainActivity : ComponentActivity() {
                         onConnectDrive = { connectDrive(silent = false) },
                         onSync = { if (vm.drive.signedIn) vm.sync(this) else connectDrive(silent = false) },
                         onOpen = { vm.open(it) },
-                        onPrefs = { vm.updatePrefs(it) },
-                        onSimulator = { vm.toggleSimulator(it) })
+                        onSafety = { vm.go(Screen.SAFETY) })
+                    Screen.SAFETY -> com.leopilot.app.ui.SafetyScreen(prefs, tel, ui.missions, ui.selected,
+                        onChange = { vm.updatePrefs(it) },
+                        onSimulator = { on, at -> vm.toggleSimulator(on, at) },
+                        onBack = { vm.go(Screen.HOME) })
                     Screen.PREFLIGHT -> ui.selected?.let { item ->
                         val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }
                         PreflightScreen(item, tel, prefs, es, vm.progress, analysis,
