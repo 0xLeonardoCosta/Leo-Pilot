@@ -74,12 +74,6 @@ fun AeroSky(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> U
             for ((cx, cy, r) in listOf(Triple(0.18f, 0.22f, 0.16f), Triple(0.27f, 0.2f, 0.12f), Triple(0.7f, 0.32f, 0.14f), Triple(0.8f, 0.3f, 0.1f))) {
                 drawCircle(Brush.radialGradient(listOf(Color(0x55FFFFFF), Color.Transparent), Offset(w * cx, h * cy), h * r * 1.6f), h * r * 1.6f, Offset(w * cx, h * cy))
             }
-            // bolhas
-            for ((cx, cy, r) in listOf(Triple(0.08f, 0.8f, 0.05f), Triple(0.14f, 0.9f, 0.025f), Triple(0.93f, 0.72f, 0.04f), Triple(0.55f, 0.92f, 0.03f), Triple(0.62f, 0.12f, 0.02f))) {
-                val c = Offset(w * cx, h * cy); val rr = h * r
-                drawCircle(Brush.radialGradient(listOf(Color(0x10FFFFFF), Color(0x55FFFFFF)), c, rr), rr, c)
-                drawCircle(Color(0x88FFFFFF), rr * 0.28f, Offset(c.x - rr * 0.35f, c.y - rr * 0.4f))
-            }
             // onda verde (grama/aurora) no rodapé
             val p = androidx.compose.ui.graphics.Path().apply {
                 moveTo(0f, h * 0.9f)
@@ -101,7 +95,6 @@ fun Modifier.aeroGlass(shape: Shape = RoundedCornerShape(22.dp), dark: Boolean =
         else Brush.verticalGradient(listOf(Color(0xF2FFFFFF), Color(0xD9F2FBFF)))
     )
     .border(1.dp, Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0x55FFFFFF))), shape)
-    .glossTop(if (dark) 0.12f else 0.55f)
 
 /** Reflexo brilhante na metade de cima (a "bolha" do Aero). */
 fun Modifier.glossTop(alpha: Float = 0.5f): Modifier = drawWithContent {

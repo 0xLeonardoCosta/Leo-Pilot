@@ -89,6 +89,20 @@ data class Telemetry(
     val isRecording: Boolean = false,
     val obstacle: ObstacleInfo? = null,
     val failsafeAction: String = "",
+    /** Qualidade do sinal do rádio (0–100). */
+    val signal: Int = -1,
+    val flightTimeS: Int = 0,
+    /** Tempo de voo restante estimado pelo drone (s). */
+    val remainingFlightS: Int = -1,
+    val windSpeed: Double = -1.0,
+    /** Seletor do RC-N1: C, N ou S (no SDK: P = Normal). */
+    val rcMode: String = "",
+    val iso: String = "",
+    val shutter: String = "",
+    val ev: String = "",
+    val whiteBalance: String = "",
+    val photosLeft: Int = -1,
+    val sdState: String = "",
 )
 
 /** Distâncias a obstáculos (m). Setores horizontais em sentido horário a partir da frente do drone. */
@@ -174,7 +188,27 @@ object Drone {
         listen(FlightControllerKey.KeyWindWarning) { v -> _t.update { it.copy(windWarning = v?.name ?: "") } }
         listen(FlightControllerKey.KeyFailsafeAction) { v -> _t.update { it.copy(failsafeAction = v?.name ?: "") } }
         listen(FlightControllerKey.KeyLowBatteryRTHInfo) { v ->
-            _t.update { it.copy(batteryNeededToGoHome = v?.batteryPercentNeededToGoHome ?: -1) }
+            _t.update { it.copy(batteryNeededToGoHome = v?.batteryPercentNeededToGoHome ?: -1, remainingFlightS = v?.remainingFlightTime ?: -1) }
+        }
+        listen(FlightControllerKey.KeyFlightTimeInSeconds) { v -> _t.update { it.copy(flightTimeS = v ?: 0) } }
+        listen(FlightControllerKey.KeyWindSpeed) { v -> _t.update { it.copy(windSpeed = (v ?: -10) / 10.0) } } // dm/s
+        listen(FlightControllerKey.KeyRemoteControllerFlightMode) { v ->
+            _t.update { it.copy(rcMode = when (v?.name) { "P" -> "N"; "S" -> "S"; "T", "F" -> "C"; null -> ""; else -> v.name }) }
+        }
+        listen(dji.sdk.keyvalue.key.AirLinkKey.KeySignalQuality) { v -> _t.update { it.copy(signal = v ?: -1) } }
+        listen(CameraKey.KeyISO, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(iso = v?.name?.removePrefix("ISO_")?.replace("AUTO_HIGH_SENSE", "AUTO") ?: "") } }
+        listen(CameraKey.KeyShutterSpeed, ComponentIndexType.LEFT_OR_MAIN) { v ->
+            _t.update { it.copy(shutter = v?.name?.removePrefix("SHUTTER_SPEED_")?.replace("_DOT_", ".")?.replace('_', '/') ?: "") }
+        }
+        listen(CameraKey.KeyExposureCompensation, ComponentIndexType.LEFT_OR_MAIN) { v ->
+            _t.update { it.copy(ev = v?.name?.let { n -> (if (n.startsWith("NEG")) "−" else "+") + n.substringAfter('_').removeSuffix("EV").replace('P', ',') } ?: "") }
+        }
+        listen(CameraKey.KeyWhiteBalance, ComponentIndexType.LEFT_OR_MAIN) { v ->
+            _t.update { it.copy(whiteBalance = v?.let { w -> if (w.whiteBalanceMode?.name == "AUTO") "AUTO" else "${w.colorTemperature ?: ""}K" } ?: "") }
+        }
+        listen(CameraKey.KeyCameraStorageInfos, ComponentIndexType.LEFT_OR_MAIN) { v ->
+            val cur = v?.currentCameraStorageInfo
+            _t.update { it.copy(photosLeft = cur?.availablePhotoCount ?: -1, sdState = cur?.storageState?.name ?: "") }
         }
         listen(BatteryKey.KeyChargeRemainingInPercent) { v -> _t.update { it.copy(battery = v ?: -1) } }
         listen(GimbalKey.KeyGimbalAttitude, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(gimbalPitch = v?.pitch ?: it.gimbalPitch) } }

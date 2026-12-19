@@ -53,6 +53,7 @@ sealed class Prompt(val title: String, val message: String) {
     class ControlLost(reason: String) : Prompt("Missão interrompida", reason)
     class Direction(err: Double) : Prompt("Direção não confere", "O drone não se moveu na direção comandada (erro de ${err.toInt()}°). A missão foi parada por segurança. Assuma o controle.")
     class Terrain(clear: Double) : Prompt("Perto do terreno", "Altura estimada acima do solo: ${clear.toInt()} m. O drone parou. Assuma o controle ou retome se for seguro.")
+    class SignalBack(failsafe: String) : Prompt("Sinal do controle voltou", "Durante a falta de sinal o drone executou: $failsafe. O ponto da missão foi salvo. O que fazer agora?")
     class OutsideTerrain : Prompt("Decolagem fora do terreno da missão", "O ponto de decolagem está fora da área de terreno baixada no planejamento. As altitudes vão usar o solo da decolagem planejada, o que pode estar errado. Continue só se o relevo for parecido.")
 }
 
@@ -126,7 +127,25 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     private fun stageWps(i: Int = _s.value.stage): List<Pair<Int, Waypoint>> =
         stage(i).segments.flatMapIndexed { si, sg -> sg.waypoints.map { si to it } }
 
+    private var signalLost = false
+
     init {
+        // Perda e volta do sinal do controle (o enlace com o drone cai e volta)
+        scope.launch {
+            var prev = true
+            Drone.telemetry.collect { tel ->
+                val conn = tel.connected
+                if (prev && !conn && (_s.value.phase in ACTIVE || _s.value.phase == Phase.STAGE_DONE)) onSignalLost()
+                if (!prev && conn && signalLost) {
+                    delay(1500) // espera a telemetria estabilizar
+                    if (t.isFlying) {
+                        Alarm.beep(2)
+                        _s.update { it.copy(prompt = Prompt.SignalBack(failsafeName())) }
+                    } else signalLost = false
+                }
+                prev = conn
+            }
+        }
         scope.launch {
             Drone.events.collect { e ->
                 when (e) {
@@ -199,6 +218,56 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     }
 
     fun dismissPrompt() = _s.update { it.copy(prompt = null) }
+
+    // ---------- respostas quando o sinal volta ----------
+
+    /** Continuar a missão de onde parou. */
+    fun signalContinue() { signalLost = false; scope.launch { stopRthIfRunning(); resume() } }
+
+    /** Parar ali mesmo, pairando, com o ponto salvo (checkpoint). */
+    fun signalCheckpoint() { signalLost = false; scope.launch { stopRthIfRunning(); holdHere("Checkpoint criado após a volta do sinal") } }
+
+    fun signalRth() { signalLost = false; returnHome("RTH após a volta do sinal") }
+
+    fun signalManual() {
+        signalLost = false
+        scope.launch { stopRthIfRunning() }
+        log("manual", "Manual após a volta do sinal")
+        _s.update { it.copy(phase = Phase.MANUAL, message = "Controle manual — ponto da missão salvo", prompt = null) }
+    }
+
+    private suspend fun stopRthIfRunning() {
+        if (t.goHomeState == "RETURNING_TO_HOME" || t.flightMode == "GO_HOME") Drone.stopGoHome()
+    }
+
+    /** Assume o controle e paira no lugar até o piloto decidir (com a segurança ligada). */
+    fun holdHere(reason: String = "Pairando no checkpoint") {
+        loop?.cancel()
+        saveResume()
+        log("checkpoint", reason)
+        loop = scope.launch {
+            runCatching {
+                Drone.enableVirtualStick().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
+                _s.update { it.copy(phase = Phase.HOLD, message = reason, prompt = null) }
+                while (true) { if (!safetyChecks(t)) hold(); delay(100) }
+            }.onFailure { fail(it) }
+        }
+    }
+
+    private fun onSignalLost() {
+        loop?.cancel()
+        signalLost = true
+        saveResume()
+        log("sinal_perdido", "Sinal do controle perdido — ${failsafeName()}")
+        Alarm.alarm()
+        _s.update { it.copy(phase = Phase.MANUAL, message = "Sinal perdido — o drone executa: ${failsafeName()}", prompt = null) }
+    }
+
+    private fun failsafeName() = when (opts.failsafe) {
+        FailsafeAction.HOVER -> "pairar no lugar"
+        FailsafeAction.LANDING -> "pousar no lugar"
+        else -> "voltar para casa"
+    }
 
     fun resetProgress() { progress.clear(); _s.update { it.copy(resume = null, photos = 0, doneWaypoints = 0) } }
 
@@ -505,6 +574,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             "BATTERY_SUPER_LOW_LANDING" -> "Bateria criticamente baixa — pouso automático."
             else -> "O drone retomou o controle ($reason)."
         }
+        if (reason == "RC_LOST") signalLost = true
         log("manual", text)
         Alarm.beep(2)
         _s.update { it.copy(phase = Phase.MANUAL, message = text, prompt = Prompt.ControlLost("$text O ponto da missão foi salvo.")) }
