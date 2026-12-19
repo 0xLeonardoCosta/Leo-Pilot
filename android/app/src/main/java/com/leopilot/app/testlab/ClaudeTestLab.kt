@@ -350,6 +350,8 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             check(okPrompt, "Sem aviso de bateria baixa"); check(okRth, "Não iniciou o retorno (modo ${tel.flightMode})")
             eng!!.cancelRthToManual()
             if (!waitFor(8000) { tel.flightMode != "GO_HOME" }) throw TestFail("Não cancelou o retorno")
+            delay(3000)
+            if (tel.flightMode == "GO_HOME") throw TestFail("O retorno voltou sozinho depois de cancelado")
             eng!!.dismissPrompt(); eng!!.resume()
             if (!waitFor(90_000) { es.phase == Phase.RUNNING }) throw TestFail("Não retomou depois do teste de bateria")
             "Na reserva: avisou, voltou para casa sozinho; cancelamento e retomada funcionaram"
@@ -390,7 +392,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             if (!waitFor(300_000) { es.phase == Phase.COMPLETE }) throw TestFail("Não concluiu (fase ${es.phase}, WP ${es.target})")
             m["fotos"] = es.photos
             check(es.photos >= 15, "Poucas fotos: ${es.photos}")
-            if (!waitFor(180_000) { !tel.isFlying }) throw TestFail("Não pousou após o RTH final")
+            if (!waitLanded(180_000)) throw TestFail("Não pousou após o RTH final (modo ${tel.flightMode}, ${f(tel.altitude)} m)")
             "Missão concluída com ${es.photos} fotos, voltou para casa e pousou"
         }
 
@@ -404,7 +406,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             eng!!.holdHere("Teste: checkpoint antes de pousar")
             if (!waitFor(6000) { es.checkpoint != null }) throw TestFail("Checkpoint não criado")
             eng!!.returnHome("Teste: voltar com checkpoint")
-            if (!waitFor(180_000) { !tel.isFlying }) throw TestFail("Não pousou")
+            if (!waitLanded(180_000)) throw TestFail("Não pousou (modo ${tel.flightMode}, ${f(tel.altitude)} m)")
             "Checkpoint criado, voltou para casa e pousou"
         }
         "restart_resume" -> {
@@ -429,7 +431,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         }
         "m2_complete" -> {
             if (!waitFor(200_000) { es.phase == Phase.COMPLETE }) throw TestFail("M2 não concluiu (${es.phase})")
-            if (!waitFor(180_000) { !tel.isFlying }) throw TestFail("Não pousou")
+            if (!waitLanded(180_000)) throw TestFail("Não pousou (modo ${tel.flightMode}, ${f(tel.altitude)} m)")
             "Missão de 2 etapas concluída e pousada"
         }
         "blackbox" -> {
@@ -480,6 +482,12 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         return "Com $name: parou, perguntou e retomou"
     }
 
+    /** Espera pousar; confirma o pouso quando o drone pedir (só no simulador). */
+    private suspend fun waitLanded(ms: Long): Boolean = waitFor(ms) {
+        if (tel.landingConfirmationNeeded && tel.simulator) scope.launch { Drone.confirmLanding() }
+        !tel.isFlying
+    }
+
     private suspend fun untilRunningDistTo(p: LatLon, timeout: Long): Double {
         if (!waitFor(timeout) { es.phase == Phase.RUNNING }) throw TestFail("Não retomou (fase ${es.phase}: ${es.message})")
         return tel.position?.let { Geo.distance(it, p) } ?: Double.NaN
@@ -524,7 +532,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         val e = eng ?: return
         if (e.state.value.prompt != null) e.dismissPrompt()
         TestHooks.clear()
-        if (tel.isFlying && e.state.value.phase in MissionEngine.ACTIVE + Phase.MANUAL + Phase.ERROR) {
+        if (tel.isFlying && e.state.value.phase in MissionEngine.ACTIVE + Phase.MANUAL + Phase.ERROR + Phase.RTH) {
             log("Recuperando após falha em $id: retomando a missão")
             e.resume()
             waitFor(60_000) { e.state.value.phase == Phase.RUNNING }
@@ -546,7 +554,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         if (tel.isFlying) {
             eng?.let { if (it.state.value.phase in MissionEngine.ACTIVE) it.returnHome("Fim da bateria de testes") }
             if (tel.flightMode != "GO_HOME" && tel.flightMode != "AUTO_LANDING") { Drone.disableVirtualStick(); Drone.goHome() }
-            waitFor(180_000) { !tel.isFlying }
+            waitLanded(180_000)
         }
         stopBoxes()
     }

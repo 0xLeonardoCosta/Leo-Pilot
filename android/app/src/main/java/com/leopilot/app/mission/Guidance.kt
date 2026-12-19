@@ -34,7 +34,11 @@ object Guidance {
     const val CROSS_GAIN = 0.6
     const val CROSS_MAX = 3.0
 
-    fun follow(start: RoutePoint, target: RoutePoint, pos: LatLon, speed: Double, stopAtTarget: Boolean): GuidanceCmd {
+    /**
+     * @param altLeadM antecipação da altitude (m ao longo do trecho): o drone demora a subir/descer,
+     *        então o comando usa a altitude de um ponto um pouco à frente.
+     */
+    fun follow(start: RoutePoint, target: RoutePoint, pos: LatLon, speed: Double, stopAtTarget: Boolean, altLeadM: Double = 0.0): GuidanceCmd {
         val (te, tn) = Geo.enu(start.pos, target.pos)
         val (pe, pn) = Geo.enu(start.pos, pos)
         val len = hypot(te, tn)
@@ -58,7 +62,7 @@ object Guidance {
         // velocidade = ao longo da linha + correção perpendicular (perpendicular à direita = (un, -ue) em (e, n))
         val vE = ue * v + un * vc
         val vN = un * v - ue * vc
-        val f = (along / len).coerceIn(0.0, 1.0)
+        val f = ((along + altLeadM) / len).coerceIn(0.0, 1.0)
         val alt = start.alt + (target.alt - start.alt) * f
         return GuidanceCmd(vN, vE, alt, remaining, along, cross, len)
     }

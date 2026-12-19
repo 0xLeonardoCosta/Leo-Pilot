@@ -215,6 +215,10 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                             AeroButton(if (p.landing) "Cancelar pouso e voltar ao checkpoint" else "Cancelar retorno e voltar ao checkpoint", Modifier.fillMaxWidth(), color = Color(0xFF9575CD), dark = Color(0xFF5E35B1)) { engine.cancelTakeoverAndResume() }
                             AeroButton(if (p.landing) "Cancelar pouso e pilotar" else "Cancelar retorno e pilotar", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.cancelTakeoverToManual() }
                         }
+                        is Prompt.LandingConfirm -> {
+                            AeroButton("Confirmar pouso", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark) { engine.confirmLanding() }
+                            AeroButton("Continuar pairando", Modifier.fillMaxWidth(), color = Color(0xFF8FA3B8), dark = Color(0xFF5B6F86)) { engine.dismissPrompt() }
+                        }
                         is Prompt.OutsideTerrain -> AeroButton("Entendi") { engine.dismissPrompt() }
                         is Prompt.ControlLost -> AeroButton("OK") { engine.dismissPrompt() }
                     }

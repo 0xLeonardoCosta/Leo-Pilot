@@ -112,6 +112,8 @@ data class Telemetry(
     /** Contagem/execução do retorno inteligente por bateria (IDLE, COUNTING_DOWN, EXECUTED...). */
     val smartRthState: String = "",
     val isFailSafe: Boolean = false,
+    /** O drone parou a ~0,5 m do chão e espera confirmação para pousar (proteção de pouso da DJI). */
+    val landingConfirmationNeeded: Boolean = false,
 )
 
 /** Distâncias a obstáculos (m). Setores horizontais em sentido horário a partir da frente do drone. */
@@ -204,6 +206,7 @@ object Drone {
         listen(BatteryKey.KeyBatteryTemperature) { v -> _t.update { it.copy(batteryTemp = v ?: Double.NaN) } }
         listen(FlightControllerKey.KeyIsLowBatteryWarning) { v -> _t.update { it.copy(lowBatteryWarning = v == true) } }
         listen(FlightControllerKey.KeyIsSeriousLowBatteryWarning) { v -> _t.update { it.copy(seriousLowBatteryWarning = v == true) } }
+        listen(FlightControllerKey.KeyIsLandingConfirmationNeeded) { v -> _t.update { it.copy(landingConfirmationNeeded = v == true) } }
         listen(FlightControllerKey.KeyIsFailSafe) { v -> _t.update { it.copy(isFailSafe = v == true) } }
         listen(FlightControllerKey.KeyFlightTimeInSeconds) { v -> _t.update { it.copy(flightTimeS = v ?: 0) } }
         listen(FlightControllerKey.KeyWindSpeed) { v -> _t.update { it.copy(windSpeed = (v ?: -10) / 10.0) } } // dm/s

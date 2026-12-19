@@ -61,6 +61,7 @@ sealed class Prompt(val title: String, val message: String) {
         if (landing) "O drone começou a pousar sozinho" else "O drone começou a voltar para casa sozinho",
         "$reason O checkpoint da missão foi salvo no ponto onde ele parou.",
     )
+    class LandingConfirm : Prompt("Confirmar pouso?", "O drone parou a cerca de 0,5 m do chão e espera confirmação (proteção de pouso da DJI). Confira se o local está livre. Você também pode baixar o stick esquerdo para pousar.")
     class OutsideTerrain : Prompt("Decolagem fora do terreno da missão", "O ponto de decolagem está fora da área de terreno baixada no planejamento. As altitudes vão usar o solo da decolagem planejada, o que pode estar errado. Continue só se o relevo for parecido.")
 }
 
@@ -161,6 +162,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         stage(i).segments.flatMapIndexed { si, sg -> sg.waypoints.map { si to it } }
 
     private var signalLost = false
+    private var lastRthCancelAt = 0L
     /** true enquanto o drone segue um trecho da missão (só aí o checkpoint é recalculado). */
     private var onLeg = false
     private var legTarget: RoutePoint? = null
@@ -184,6 +186,19 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             var prevMode = ""
             Drone.telemetry.collect { tel ->
                 val mode = tel.flightMode
+                if (tel.landingConfirmationNeeded && _s.value.prompt !is Prompt.LandingConfirm) {
+                    Alarm.beep(2); _s.update { it.copy(prompt = Prompt.LandingConfirm()) }
+                }
+                if (!tel.landingConfirmationNeeded && _s.value.prompt is Prompt.LandingConfirm) _s.update { it.copy(prompt = null) }
+                // RTH que reaparece logo depois de um cancelamento (sem alarme de bateria): cancela de novo
+                // (só com a missão rodando: um RTH pedido pelo próprio app — bateria, botão — põe a fase em RTH antes)
+                if (mode != prevMode && mode == "GO_HOME" && _s.value.phase in ACTIVE && System.currentTimeMillis() - lastRthCancelAt < 5000 &&
+                    !tel.lowBatteryWarning && !tel.seriousLowBatteryWarning) {
+                    scope.launch { Drone.stopGoHome() }
+                    log("rth_residual", "Retorno reapareceu logo após ser cancelado — cancelado de novo")
+                    prevMode = mode
+                    return@collect
+                }
                 if (mode != prevMode && (mode == "GO_HOME" || mode == "AUTO_LANDING") &&
                     (_s.value.phase in ACTIVE || _s.value.prompt is Prompt.ControlLost)) onDroneTookOver(mode == "AUTO_LANDING", t)
                 prevMode = mode
@@ -262,6 +277,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     }
 
     fun cancelRthToManual() {
+        lastRthCancelAt = System.currentTimeMillis()
         scope.launch { Drone.stopGoHome() }
         _s.update { it.copy(phase = Phase.MANUAL, message = "Retorno cancelado — pilote manualmente", prompt = null) }
     }
@@ -273,6 +289,9 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     }
 
     fun dismissPrompt() = _s.update { it.copy(prompt = null) }
+
+    /** Confirma o pouso pedido pelo drone a ~0,5 m do chão. */
+    fun confirmLanding() { scope.launch { Drone.confirmLanding() }; _s.update { it.copy(prompt = null) } }
 
     // ---------- respostas quando o sinal volta ----------
 
@@ -292,7 +311,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     }
 
     private suspend fun stopRthIfRunning() {
-        if (t.goHomeState == "RETURNING_TO_HOME" || t.flightMode == "GO_HOME") Drone.stopGoHome()
+        if (t.goHomeState == "RETURNING_TO_HOME" || t.flightMode == "GO_HOME") { lastRthCancelAt = System.currentTimeMillis(); Drone.stopGoHome() }
         if (t.flightMode == "AUTO_LANDING") Drone.stopLanding()
     }
 
@@ -461,6 +480,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         val startAlt = if (useCp) (cp!!.altAbs - takeoffGround).coerceIn(2.0, 120.0) else alt(startWp)
         flyTransit(startPos, startAlt)
         setGimbalFor(wps[startIdx].first, startWp)
+        alignHeading(startWp.heading ?: Geo.bearing(startPos, wps[startIdx + 1].second.pos), startPos, startAlt)
         if (useCp) log("checkpoint_retomado", "Retomando do checkpoint (etapa ${from.stage + 1}, rumo ao WP ${from.wp + 1})")
 
         legStart = RoutePoint(startPos, startAlt)
@@ -488,16 +508,20 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             val stop = isStopPoint(wp, wps.getOrNull(idx + 1)?.second)
             var speed = prevWp.speed.coerceIn(1.0, 15.0)
             // garante a sobreposição: não passa da distância entre fotos / 2 s (intervalo mínimo da câmera)
-            if (prevWp.photo) stage().segments[segIdx].photo?.let { ph -> speed = min(speed, max(1.0, ph.distance / 2.05)) }
-            val cmd = Guidance.follow(start, target, pos, speed, stop)
+            if (prevWp.photo) stage().segments[segIdx].photo?.let { ph -> speed = min(speed, max(1.0, ph.distance / 2.2)) }
+            val cmd = Guidance.follow(start, target, pos, speed, stop, altLeadM = speed * 0.8)
             val yaw = Geo.wrap180(prevWp.heading ?: wp.heading ?: Geo.bearing(start.pos, target.pos))
+            // começando um trecho com o nariz em outra direção: gira parado antes de acelerar
+            if (abs(Geo.wrap180(tel.yaw - yaw)) > 20 && hypot(tel.vNorth, tel.vEast) < 1.5) {
+                send(0.0, 0.0, cmd.alt, yaw); delay(100); continue
+            }
 
             // fotos por distância ao longo de trechos com foto
             if (prevWp.photo) {
                 photoAccum += max(0.0, cmd.along - lastAlong)
                 val sp = stage().segments[segIdx].photo
                 if (sp != null && photoAccum >= sp.distance - 0.2) {
-                    if (now - lastPhotoAt >= 1900) {
+                    if (now - lastPhotoAt >= 2100) {
                         photoAccum = 0.0
                         lastPhotoAt = now
                         scope.launch { takePhoto(tel, wp.gimbal) } // não trava o controle
@@ -559,6 +583,18 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
     private suspend fun setGimbalFor(segIdx: Int, wp: Waypoint) {
         val g = stage().segments.getOrNull(segIdx)?.gimbal ?: wp.gimbal
         Drone.gimbalPitch(g).onFailure { notify("Gimbal: ${it.message}") }
+    }
+
+    /** Gira parado até o rumo da linha (até 8 s): girando, o drone não segue a direção comandada. */
+    private suspend fun alignHeading(heading: Double, at: LatLon, alt: Double) {
+        val h = Geo.wrap180(heading)
+        val end = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < end && scopeActive() && abs(Geo.wrap180(t.yaw - h)) > 8) {
+            tick(System.currentTimeMillis())
+            if (safetyChecks(t)) { delay(100); continue }
+            val (vn, ve) = t.position?.let { Guidance.goTo(it, at, 1.5) } ?: (0.0 to 0.0)
+            send(vn, ve, alt, h); delay(100)
+        }
     }
 
     private suspend fun flyTransit(dest: LatLon, destAlt: Double) {
