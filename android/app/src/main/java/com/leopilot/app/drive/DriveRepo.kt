@@ -59,8 +59,22 @@ class DriveRepo(private val context: Context) {
 
     private fun setToken(t: String?) { token = t; tokenAt = System.currentTimeMillis() }
 
+    /** Executa `block`; se o Drive responder 401 (login vencido), descarta o token, renova e tenta de novo. */
+    private suspend fun <T> withAuth(activity: Activity?, block: suspend () -> T): T {
+        ensureToken(activity)
+        return try { block() } catch (e: IllegalStateException) {
+            if (e.message?.contains("HTTP 401") != true) throw e
+            val old = token
+            token = null
+            // limpa o token vencido do cache do Google Play, para o próximo pedido vir novo
+            if (old != null) withContext(Dispatchers.IO) { runCatching { com.google.android.gms.auth.GoogleAuthUtil.clearToken(context, old) } }
+            ensureToken(activity)
+            block()
+        }
+    }
+
     private suspend fun ensureToken(activity: Activity?) {
-        if (token != null && System.currentTimeMillis() - tokenAt < 50 * 60 * 1000) return
+        if (token != null && System.currentTimeMillis() - tokenAt < 40 * 60 * 1000) return
         // renovação silenciosa (já autorizado antes): funciona sem tela aberta
         val r = suspendCancellableCoroutine<AuthorizationResult> { c ->
             Identity.getAuthorizationClient(activity ?: context).authorize(request)
@@ -85,7 +99,6 @@ class DriveRepo(private val context: Context) {
         }
         val code = conn.responseCode
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-        if (code == 401) token = null
         if (code !in 200..299) throw IllegalStateException("Google Drive HTTP $code: ${text.take(300)}")
         text
     }
@@ -102,33 +115,29 @@ class DriveRepo(private val context: Context) {
         return id
     }
 
-    suspend fun listMissions(activity: Activity?): List<DriveFile> {
-        ensureToken(activity)
+    suspend fun listMissions(activity: Activity?): List<DriveFile> = withAuth(activity) {
         val f = folder()
         val r = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name contains '.leopilot.json'")}&fields=${q("files(id,name,modifiedTime,appProperties)")}&orderBy=modifiedTime%20desc&pageSize=200"))
         val a = r.getJSONArray("files")
-        return (0 until a.length()).map { i ->
+        (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             DriveFile(o.getString("id"), o.getString("name"), o.optString("modifiedTime"), o.optJSONObject("appProperties")?.optString("missionId"))
         }
     }
 
-    suspend fun download(activity: Activity?, fileId: String): String {
-        ensureToken(activity)
-        return http("GET", "$API/files/$fileId?alt=media")
-    }
+    suspend fun download(activity: Activity?, fileId: String): String = withAuth(activity) { http("GET", "$API/files/$fileId?alt=media") }
 
     /** Substitui o conteúdo de um arquivo existente. */
     suspend fun update(activity: Activity?, fileId: String, content: String, mime: String = "application/json") {
-        ensureToken(activity)
-        http("PATCH", "$UPLOAD/files/$fileId?uploadType=media", content.toByteArray(), mime)
+        withAuth(activity) { http("PATCH", "$UPLOAD/files/$fileId?uploadType=media", content.toByteArray(), mime) }
     }
 
     suspend fun putLocalFile(activity: Activity?, file: File, mime: String) = putFile(activity, file.name, file.readText(), mime)
 
     /** Cria ou substitui (pelo nome) um arquivo na pasta Leo Pilot. */
-    suspend fun putFile(activity: Activity?, name: String, content: String, mime: String) {
-        ensureToken(activity)
+    suspend fun putFile(activity: Activity?, name: String, content: String, mime: String): Unit = withAuth(activity) { putFileNow(name, content, mime) }
+
+    private suspend fun putFileNow(name: String, content: String, mime: String) {
         val f = folder()
         val r = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name='${name.replace("'", "\\'")}'")}&fields=files(id)"))
         val files = r.getJSONArray("files")
