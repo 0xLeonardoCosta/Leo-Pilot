@@ -61,6 +61,7 @@ data class LabState(
 
 private class TestFail(msg: String) : Exception(msg)
 private class CriticalFail(msg: String) : Exception(msg)
+private class TestSkip(msg: String) : Exception(msg)
 
 /**
  * "Simulador Claude": bateria de testes automática no simulador da DJI.
@@ -130,6 +131,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         result.onSuccess { detail -> mark(id, TStatus.PASS, detail, secs, metrics) }
             .onFailure { e ->
                 if (e is CancellationException) { mark(id, TStatus.FAIL, "Interrompido", secs, metrics); throw e }
+                if (e is TestSkip) { mark(id, TStatus.SKIP, e.message ?: "", secs, metrics); return }
                 if (e is CriticalFail) criticalBroken = true
                 mark(id, TStatus.FAIL, e.message ?: e.toString(), secs, metrics)
                 recover(id)
@@ -179,11 +181,13 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
         "takeoff" -> {
             Drone.takeoff().getOrElse { throw CriticalFail("Decolagem recusada: ${it.message}") }
             if (!waitFor(25_000) { tel.isFlying && tel.altitude > 0.8 }) throw CriticalFail("Não decolou em 25 s")
-            m["alt"] = tel.altitude
-            "Decolou (${"%.1f".format(tel.altitude)} m)"
+            val t0 = System.currentTimeMillis()
+            if (!waitFor(15_000) { tel.flightMode != "AUTO_TAKE_OFF" }) throw CriticalFail("A decolagem automática não terminou em 15 s")
+            m["alt"] = tel.altitude; m["fim_decolagem_s"] = (System.currentTimeMillis() - t0) / 1000.0
+            "Decolou e terminou a decolagem automática (${"%.1f".format(tel.altitude)} m)"
         }
         "vs" -> {
-            Drone.enableVirtualStick().getOrElse { throw CriticalFail("Virtual Stick recusado: ${it.message}") }
+            Drone.enableVirtualStickWhenReady().getOrElse { throw CriticalFail("Virtual Stick recusado: ${it.message}") }
             if (!waitFor(3000) { tel.virtualStick }) throw CriticalFail("Virtual Stick não ficou ativo")
             "Controle pelo app ativo"
         }
@@ -296,7 +300,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             eng!!.takeManual("Teste: piloto assume")
             if (!waitFor(5000) { es.phase == Phase.MANUAL && !tel.virtualStick }) throw TestFail("Não passou para manual")
             // simula o piloto voando livre: 25 m para leste e 5 m para cima
-            Drone.enableVirtualStick().getOrThrow()
+            Drone.enableVirtualStickWhenReady().getOrThrow()
             val away = Geo.offset(tel.position!!, 25.0, 0.0); val altAway = tel.altitude + 5
             drive(25_000) { val (vn, ve) = goTo(away, 4.0); Drone.sendControl(vn, ve, altAway, tel.yaw); Geo.distance(tel.position!!, away) < 1.5 }
             Drone.disableVirtualStick(); delay(1500)
@@ -429,6 +433,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             "Missão de 2 etapas concluída e pousada"
         }
         "blackbox" -> {
+            if (boxes.isEmpty()) throw TestSkip("Nenhuma missão rodou — nada para gravar")
             stopBoxes()
             delay(3000)
             val files = boxes.flatMap { listOfNotNull(it.csvFile, it.reportFile, it.reportJsonFile) }.filter { it.exists() }

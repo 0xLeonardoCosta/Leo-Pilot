@@ -344,6 +344,25 @@ object Drone {
         return r
     }
 
+    /**
+     * Ativa o Virtual Stick só quando o drone aceita: espera a decolagem/partida automática terminar
+     * e tenta de novo enquanto ele responder "ocupado" (CONTROL_AUTH_*), até `timeoutMs`.
+     */
+    suspend fun enableVirtualStickWhenReady(timeoutMs: Long = 15_000): Result<Unit> {
+        val end = System.currentTimeMillis() + timeoutMs
+        val busy = setOf("AUTO_TAKE_OFF", "MOTOR_START", "TAKE_OFF_READY")
+        while (System.currentTimeMillis() < end && _t.value.flightMode in busy) kotlinx.coroutines.delay(200)
+        var last: Result<Unit> = Result.failure(IllegalStateException("tempo esgotado esperando o drone"))
+        while (System.currentTimeMillis() < end) {
+            last = enableVirtualStick()
+            if (last.isSuccess) return last
+            val code = (last.exceptionOrNull() as? DjiException)?.error?.errorCode() ?: ""
+            if (!code.startsWith("CONTROL_AUTH")) return last // outro motivo: não adianta insistir
+            kotlinx.coroutines.delay(700)
+        }
+        return last
+    }
+
     suspend fun disableVirtualStick(): Result<Unit> {
         vs.setVirtualStickAdvancedModeEnabled(false)
         return suspendCancellableCoroutine { c -> vs.disableVirtualStick(completion(c)) }

@@ -303,7 +303,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         log("checkpoint", reason)
         loop = scope.launch {
             runCatching {
-                Drone.enableVirtualStick().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
+                Drone.enableVirtualStickWhenReady().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
                 _s.update { it.copy(phase = Phase.HOLD, message = reason, prompt = null) }
                 while (true) { if (!safetyChecks(t)) hold(); delay(100) }
             }.onFailure { fail(it) }
@@ -395,6 +395,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
             Drone.takeoff().getOrElse { throw IllegalStateException("Falha na decolagem: ${it.message}") }
             withTimeoutOrNull(25_000) { while (!(t.isFlying && t.altitude > 0.8)) delay(200) }
                 ?: throw IllegalStateException("O drone não decolou em 25 s.")
+            // espera a decolagem automática terminar (o drone recusa comandos enquanto sobe sozinho)
+            withTimeoutOrNull(15_000) { while (t.flightMode == "AUTO_TAKE_OFF") delay(200) }
             if (takeoffPoint == null) takeoffPoint = t.position
             flightTakeoffGround = null
             delay(1500)
@@ -424,7 +426,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         // 4) Se o drone estiver voltando/pousando sozinho, cancela antes de assumir
         if (t.flightMode == "GO_HOME" || t.flightMode == "AUTO_LANDING") { stopRthIfRunning(); delay(1000) }
         // 5) Assume o controle
-        Drone.enableVirtualStick().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
+        Drone.enableVirtualStickWhenReady().getOrElse { throw IllegalStateException("Virtual Stick não habilitado: ${it.message}. Coloque o seletor do RC-N1 em N.") }
         delay(300)
 
         val cursor = from
