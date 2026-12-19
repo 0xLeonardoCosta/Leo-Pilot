@@ -835,8 +835,11 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         var r = Drone.shootPhoto()
         if (r.isFailure) { log("foto", "Foto recusada (${r.exceptionOrNull()?.message}); tentando de novo"); delay(400); r = Drone.shootPhoto() }
         r.onFailure { notify("Foto falhou: ${it.message}") }.onSuccess {
-            val p = tel.position ?: return@onSuccess
-            progress.photos += PhotoRecord(++photoSeq, lastPhotoAt, p, tel.altitude, takeoffGround + tel.altitude, tel.yaw, gimbal)
+            // posição no momento em que a câmera confirmou o disparo: gravando antes do comando, o CSV
+            // ficava 1,7 m atrás do GPS das fotos (1º voo real, 3,9 m/s ⇒ ~0,45 s de atraso do disparo)
+            val now = t
+            val p = now.position ?: tel.position ?: return@onSuccess
+            progress.photos += PhotoRecord(++photoSeq, System.currentTimeMillis(), p, now.altitude, takeoffGround + now.altitude, now.yaw, gimbal)
             if (photoSeq % 10 == 0) progress.save()
             _s.update { it.copy(photos = photoSeq) }
         }

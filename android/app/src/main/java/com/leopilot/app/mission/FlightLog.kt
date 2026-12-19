@@ -124,7 +124,7 @@ class MissionProgress(val missionId: String, dir: File) {
         sb.append("label,easting,northing,altitude,lat,lon,alt_rel,yaw,gimbal_pitch,time\n")
         for (p in photos) {
             val u = Utm.from(p.pos.lat, p.pos.lon, zone)
-            val label = p.cameraIndex?.let { "foto_$it" } ?: "foto_seq_${p.seq}"
+            val label = p.cameraIndex?.let { djiFileName(it) } ?: "foto_seq_${p.seq}"
             sb.append(String.format(Locale.US, "%s,%.3f,%.3f,%.2f,%.8f,%.8f,%.2f,%.1f,%.1f,%s\n",
                 label, u.easting, u.northing, p.altAbs, p.pos.lat, p.pos.lon, p.altRel, p.yaw, p.gimbal, iso(p.time)))
         }
@@ -138,3 +138,9 @@ private val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US)
 fun iso(t: Long): String = synchronized(isoFmt) { isoFmt.format(Date(t)) }
 fun parseIso(s: String): Long = runCatching { synchronized(isoFmt) { isoFmt.parse(s)!!.time } }.getOrDefault(0L)
 fun localTime(t: Long): String = SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).apply { timeZone = TimeZone.getDefault() }.format(Date(t))
+
+/**
+ * Nome do arquivo na câmera a partir do índice do SDK: os 16 bits de baixo são o número do arquivo
+ * (6619902 = 0x6502FE → DJI_0766). O Metashape casa a referência pelo nome da foto sem extensão.
+ */
+fun djiFileName(index: Int): String = String.format(Locale.US, "DJI_%04d", index and 0xFFFF)
