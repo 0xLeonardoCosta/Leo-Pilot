@@ -198,10 +198,10 @@ object Drone {
         listen(dji.sdk.keyvalue.key.AirLinkKey.KeySignalQuality) { v -> _t.update { it.copy(signal = v ?: -1) } }
         listen(CameraKey.KeyISO, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(iso = v?.name?.removePrefix("ISO_")?.replace("AUTO_HIGH_SENSE", "AUTO") ?: "") } }
         listen(CameraKey.KeyShutterSpeed, ComponentIndexType.LEFT_OR_MAIN) { v ->
-            _t.update { it.copy(shutter = v?.name?.removePrefix("SHUTTER_SPEED_")?.replace("_DOT_", ".")?.replace('_', '/') ?: "") }
+            _t.update { it.copy(shutter = v?.name?.let { fmtShutter(it) } ?: "") }
         }
         listen(CameraKey.KeyExposureCompensation, ComponentIndexType.LEFT_OR_MAIN) { v ->
-            _t.update { it.copy(ev = v?.name?.let { n -> (if (n.startsWith("NEG")) "−" else "+") + n.substringAfter('_').removeSuffix("EV").replace('P', ',') } ?: "") }
+            _t.update { it.copy(ev = v?.name?.let { fmtEv(it) } ?: "") }
         }
         listen(CameraKey.KeyWhiteBalance, ComponentIndexType.LEFT_OR_MAIN) { v ->
             _t.update { it.copy(whiteBalance = v?.let { w -> if (w.whiteBalanceMode?.name == "AUTO") "AUTO" else "${w.colorTemperature ?: ""}K" } ?: "") }
@@ -362,6 +362,21 @@ object Drone {
     }.also { if (it.isSuccess) _t.update { t -> t.copy(simulator = false) } }
 
     fun isSimulatorOn(): Boolean = try { SimulatorManager.getInstance().isSimulatorEnabled } catch (e: Throwable) { false }
+}
+
+/** "SHUTTER_SPEED1_50" / "SHUTTER_SPEED_1_50" → "1/50"; "SHUTTER_SPEED_2_DOT_5" → "2.5s". */
+internal fun fmtShutter(name: String): String {
+    val raw = name.replace(Regex("^SHUTTER_SPEED_?"), "")
+    if (raw.isBlank() || raw == "AUTO" || raw == "UNKNOWN") return "AUTO"
+    val v = raw.replace("_DOT_", ".")
+    return if (v.startsWith("1_")) "1/" + v.removePrefix("1_") else v.replace('_', '.') + "s"
+}
+
+/** "NEG_0P7EV" → "−0,7"; "POS_1P0EV" → "+1,0"; zero → "0". */
+internal fun fmtEv(name: String): String {
+    val num = Regex("(\\d+)P?(\\d*)").find(name)?.let { m -> m.groupValues[1] + if (m.groupValues[2].isNotEmpty()) "," + m.groupValues[2] else "" } ?: return name
+    if (num.trimEnd('0', ',').isEmpty() || num == "0" || num == "0,0") return "0"
+    return (if (name.startsWith("NEG")) "−" else "+") + num
 }
 
 class DjiException(val error: IDJIError) : Exception("${error.description()} (${error.errorCode()})")
