@@ -98,35 +98,40 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 CamItem("Cartão", if (tel.photosLeft >= 0) "${tel.photosLeft}" else tel.sdState.ifBlank { "—" }); CamItem("Gimbal", "%.0f°".format(tel.gimbalPitch))
             }
 
-            // ===== coluna esquerda: comandos da missão
-            Column(Modifier.align(Alignment.TopStart).padding(top = 122.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Labeled(help, "Cancelar e voltar para casa", "Para a missão, salva o ponto e faz RTH") {
-                    AeroBubble(Icons.Default.Stop, Aero.Ruby, "Cancelar e voltar para casa", 46.dp) { confirmCancel = true }
-                }
-                when (es.phase) {
-                    in MissionEngine.ACTIVE - Phase.HOLD -> Labeled(help, "Pausar", "Para no ar e salva o ponto") {
-                        AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 46.dp) { engine.pause() }
-                    }
-                    // retomar só depois que a missão já começou (antes disso, inicia-se pela tela da missão)
-                    Phase.HOLD, Phase.MANUAL, Phase.ERROR, Phase.RTH -> Labeled(help, "Retomar missão", "Volta ao trecho salvo e continua") {
-                        AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 46.dp) { engine.resume() }
-                    }
-                    else -> {}
-                }
-                Labeled(help, "Controle manual", "Devolve os sticks (mexer neles também)") {
-                    AeroBubble(Icons.Default.PanTool, Aero.Sun, "Controle manual", 46.dp) { engine.takeManual() }
+            // ===== trilho esquerdo: comandos da missão em posições FIXAS (nada muda de lugar)
+            //  1 pausar/retomar · 2 checkpoint (roxo) · 3 manual · 4 cancelar (separado, embaixo)
+            val off = Color(0xFF6B7B8C)
+            Column(Modifier.align(Alignment.TopStart).padding(top = 108.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val canPause = es.phase in MissionEngine.ACTIVE - Phase.HOLD
+                val canResume = es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.ERROR, Phase.RTH)
+                when {
+                    canPause -> Labeled(help, "Pausar", "Para no ar e salva o ponto") { AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 50.dp) { engine.pause() } }
+                    canResume -> Labeled(help, "Retomar missão", "Continua de onde parou") { AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 50.dp) { engine.resume() } }
+                    else -> Labeled(help, "Pausar", "Disponível com a missão em andamento") { AeroBubble(Icons.Default.Pause, off, "Pausar (indisponível)", 50.dp) {} }
                 }
                 // Botão roxo: 1º toque cria o checkpoint (salva a posição e paira); com checkpoint salvo, volta a ele e continua
                 val cpSaved = es.checkpoint != null && es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.RTH, Phase.ERROR)
-                if (cpSaved) Labeled(help, "Voltar ao checkpoint", "Vai ao ponto roxo e continua a linha") {
-                    AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 46.dp) { engine.resume() }
-                } else if (tel.isFlying) Labeled(help, "Criar checkpoint", "Salva este ponto e paira; depois volte a ele") {
-                    AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
+                when {
+                    cpSaved -> Labeled(help, "Voltar ao checkpoint", "Vai ao ponto roxo e continua a linha") {
+                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 50.dp) { engine.resume() }
+                    }
+                    tel.isFlying -> Labeled(help, "Criar checkpoint", "Salva este ponto e paira") {
+                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 50.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
+                    }
+                    else -> Labeled(help, "Checkpoint", "Disponível com o drone no ar") { AeroBubble(Icons.Default.Flag, off, "Checkpoint (indisponível)", 50.dp) {} }
+                }
+                Labeled(help, "Controle manual", "Devolve os sticks (mexer neles também)") {
+                    AeroBubble(Icons.Default.PanTool, if (tel.isFlying) Aero.Sun else off, "Controle manual", 50.dp) { if (tel.isFlying) engine.takeManual() }
+                }
+                Spacer(Modifier.height(6.dp))
+                Labeled(help, "Cancelar e voltar para casa", "Para a missão, salva o ponto e faz RTH") {
+                    AeroBubble(Icons.Default.Stop, Aero.Ruby, "Cancelar e voltar para casa", 50.dp) { confirmCancel = true }
                 }
             }
 
             // ===== telemetria (canto inferior esquerdo)
-            Row(Modifier.align(Alignment.BottomStart).aeroGlass(RoundedCornerShape(18.dp), dark = true).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            // fica à direita do trilho de botões, para não cobrir nenhum deles
+            Row(Modifier.align(Alignment.BottomStart).padding(start = 64.dp).aeroGlass(RoundedCornerShape(18.dp), dark = true).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val dist = if (tel.position != null && tel.home != null) Geo.distance(tel.position, tel.home) else 0.0
                 val agl = tel.position?.let { p -> mission.groundAt(p)?.let { g -> (es.takeoffGround ?: mission.refGround) + tel.altitude - g } }
                 Tele("Altura (decolagem)", "%.1f m".format(tel.altitude), "alvo %.0f m".format(es.targetAlt))

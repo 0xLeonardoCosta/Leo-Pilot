@@ -72,6 +72,24 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(ui.toast) { ui.toast?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show(); vm.toast(null) } }
 
+                // Botão Voltar do celular: volta para a tela anterior (na tela inicial, pede confirmação para sair)
+                var confirmExit by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val labRunning = vm.labState.collectAsState().value.running
+                androidx.activity.compose.BackHandler(enabled = true) {
+                    when (ui.screen) {
+                        Screen.FLIGHT -> vm.go(Screen.PREFLIGHT)
+                        Screen.PREFLIGHT, Screen.SAFETY -> vm.go(Screen.HOME)
+                        Screen.TESTLAB -> if (labRunning) vm.toast("Bateria de testes em andamento — use \"Parar testes\" antes de sair") else vm.go(Screen.SAFETY)
+                        Screen.HOME -> confirmExit = true
+                    }
+                }
+                if (confirmExit) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmExit = false },
+                    title = { androidx.compose.material3.Text("Sair do Leo Pilot?") },
+                    text = { androidx.compose.material3.Text(if (tel.isFlying) "O drone está NO AR. Sair do app tira o controle da missão." else "O app será fechado.") },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmExit = false; finish() }) { androidx.compose.material3.Text("Sair") } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmExit = false }) { androidx.compose.material3.Text("Ficar") } },
+                )
                 when (ui.screen) {
                     Screen.HOME -> HomeScreen(ui, tel, prefs,
                         onConnectDrive = { connectDrive(silent = false) },
