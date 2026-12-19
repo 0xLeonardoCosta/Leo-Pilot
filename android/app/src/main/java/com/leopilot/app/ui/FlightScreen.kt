@@ -107,14 +107,16 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                     in MissionEngine.ACTIVE - Phase.HOLD -> Labeled(help, "Pausar", "Para no ar e salva o ponto") {
                         AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 46.dp) { engine.pause() }
                     }
-                    else -> Labeled(help, "Retomar missão", "Volta ao trecho salvo e continua") {
+                    // retomar só depois que a missão já começou (antes disso, inicia-se pela tela da missão)
+                    Phase.HOLD, Phase.MANUAL, Phase.ERROR, Phase.RTH -> Labeled(help, "Retomar missão", "Volta ao trecho salvo e continua") {
                         AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 46.dp) { engine.resume() }
                     }
+                    else -> {}
                 }
                 Labeled(help, "Controle manual", "Devolve os sticks (mexer neles também)") {
                     AeroBubble(Icons.Default.PanTool, Aero.Sun, "Controle manual", 46.dp) { engine.takeManual() }
                 }
-                Labeled(help, "Pairar aqui (checkpoint)", "Para no lugar e espera sua decisão") {
+                if (tel.isFlying) Labeled(help, "Pairar aqui (checkpoint)", "Para no lugar e espera sua decisão") {
                     AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
                 }
             }
