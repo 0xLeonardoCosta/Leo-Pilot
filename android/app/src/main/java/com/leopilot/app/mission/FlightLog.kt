@@ -46,10 +46,24 @@ data class PhotoRecord(
     val altAbs: Double, val yaw: Double, val gimbal: Double, var cameraIndex: Int? = null,
 )
 
+/**
+ * Checkpoint: posição exata onde a missão foi interrompida, no meio da linha.
+ * A altitude é guardada como ortométrica (solo + altura), para valer mesmo decolando de outro lugar.
+ */
+data class ResumePoint(val lat: Double, val lon: Double, val altAbs: Double, val byPilot: Boolean, val time: Long) {
+    val pos get() = LatLon(lat, lon)
+    fun toJson(): JSONObject = JSONObject().put("lat", lat).put("lon", lon).put("altAbs", altAbs).put("byPilot", byPilot).put("time", time)
+    companion object {
+        fun fromJson(j: JSONObject) = ResumePoint(j.getDouble("lat"), j.getDouble("lon"), j.getDouble("altAbs"), j.optBoolean("byPilot"), j.optLong("time"))
+    }
+}
+
 /** Progresso salvo de uma missão: ponto para retomar + histórico. Fica no armazenamento do app. */
 class MissionProgress(val missionId: String, dir: File) {
     private val file = File(dir, "progress_$missionId.json")
     var resume: MissionCursor? = null
+    /** Checkpoint dentro do trecho `resume` (null = retomar do início do trecho). */
+    var point: ResumePoint? = null
     val events = mutableListOf<LogEvent>()
     val photos = mutableListOf<PhotoRecord>()
 
@@ -60,6 +74,7 @@ class MissionProgress(val missionId: String, dir: File) {
         runCatching {
             val j = JSONObject(file.readText())
             resume = j.optJSONObject("resume")?.let { MissionCursor.fromJson(it) }
+            point = j.optJSONObject("point")?.let { ResumePoint.fromJson(it) }
             j.optJSONArray("events")?.let { a -> for (i in 0 until a.length()) events += LogEvent.fromJson(a.getJSONObject(i)) }
             j.optJSONArray("photos")?.let { a ->
                 for (i in 0 until a.length()) {
@@ -74,6 +89,7 @@ class MissionProgress(val missionId: String, dir: File) {
     fun save() {
         val j = JSONObject()
         resume?.let { j.put("resume", it.toJson()) }
+        point?.let { j.put("point", it.toJson()) }
         j.put("events", JSONArray(events.map { it.toJson() }))
         j.put("photos", JSONArray(photos.map {
             JSONObject().put("seq", it.seq).put("time", it.time).put("lat", it.pos.lat).put("lon", it.pos.lon)
@@ -82,7 +98,7 @@ class MissionProgress(val missionId: String, dir: File) {
         file.writeText(j.toString())
     }
 
-    fun clear() { resume = null; events.clear(); photos.clear(); file.delete() }
+    fun clear() { resume = null; point = null; events.clear(); photos.clear(); file.delete() }
 
     /** Trocas de bateria: cada novo início depois do primeiro, com a carga antes e depois. */
     fun batterySwaps(): List<Pair<LogEvent?, LogEvent>> {

@@ -35,6 +35,8 @@ data class Sample(
     val flightMode: String, val vs: Boolean, val wind: String,
     val obsAhead: Double, val obsMin: Double, val obsRaw: String, val obsAge: Long,
     val stickMax: Int, val ultrasonic: Int, val loopDt: Long, val photoSpacing: Double,
+    val voltage: Int, val cellMin: Int, val batTemp: Double, val lowBat: Boolean, val seriousLowBat: Boolean,
+    val smartRth: String, val goHome: String, val failSafe: Boolean,
 )
 
 /**
@@ -109,6 +111,8 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
             obsAge = ob?.let { System.currentTimeMillis() - it.time } ?: -1,
             stickMax = listOf(tel.stickLH, tel.stickLV, tel.stickRH, tel.stickRV).maxOf { abs(it) },
             ultrasonic = tel.ultrasonicHeight, loopDt = d.loopDtMs, photoSpacing = d.photoSpacing,
+            voltage = tel.voltage, cellMin = tel.cellMin, batTemp = tel.batteryTemp, lowBat = tel.lowBatteryWarning,
+            seriousLowBat = tel.seriousLowBatteryWarning, smartRth = tel.smartRthState, goHome = tel.goHomeState, failSafe = tel.isFailSafe,
         )
     }
 
@@ -256,7 +260,7 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
             return j.optString("inicio") to (0 until a.length()).map { a.getString(it) }
         }
 
-        const val HEADER = "t_ms,fase,etapa,wp,lat,lon,alt_rel,alt_cmd,solo_dem,agl_est,agl_plan,vN,vE,vD,cmdN,cmdE,vel_plan,desvio_lat,falta_m,erro_dir,rumo,rumo_cmd,gimbal,bateria,bat_p_casa,sats,gps,modo,vs,vento,obs_frente,obs_min,obs_setores,obs_idade_ms,stick_max,ultrassom,ciclo_ms"
+        const val HEADER = "t_ms,fase,etapa,wp,lat,lon,alt_rel,alt_cmd,solo_dem,agl_est,agl_plan,vN,vE,vD,cmdN,cmdE,vel_plan,desvio_lat,falta_m,erro_dir,rumo,rumo_cmd,gimbal,bateria,bat_p_casa,sats,gps,modo,vs,vento,obs_frente,obs_min,obs_setores,obs_idade_ms,stick_max,ultrassom,ciclo_ms,tensao_mv,celula_min_mv,temp_bat,alerta_bat,alerta_bat_critico,rth_inteligente,go_home,failsafe"
 
         private fun safe(s: String) = s.replace(Regex("[^\\w.-]+"), "_").take(60)
         private fun f(x: Double) = if (x.isNaN()) "—" else "%.1f".format(Locale("pt", "BR"), x)
@@ -280,5 +284,6 @@ private fun Sample.toCsv(): String = listOf(
     vN.csv(), vE.csv(), vD.csv(), cmdN.csv(), cmdE.csv(), plannedSpeed.csv(), cross.csv(), remaining.csv(), dirErr.csv(),
     yaw.csv(), yawCmd.csv(), gimbal.csv(), battery.toString(), batteryNeedHome.toString(), sats.toString(), gpsLevel, flightMode, (if (vs) "1" else "0"), wind,
     obsAhead.csv(), obsMin.csv(), obsRaw, obsAge.toString(), stickMax.toString(), ultrasonic.toString(), loopDt.toString(),
+    voltage.toString(), cellMin.toString(), batTemp.csv(), (if (lowBat) "1" else "0"), (if (seriousLowBat) "1" else "0"), smartRth, goHome, (if (failSafe) "1" else "0"),
 ).joinToString(",")
 

@@ -65,6 +65,7 @@ class MapHandle(val view: MapView) {
     private val drone = Marker(view).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); icon = arrowIcon(view.context); setInfoWindow(null); isFlat = true }
     private val home = Marker(view).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); icon = circleIcon(view.context, Color.rgb(67, 160, 71), "H"); setInfoWindow(null) }
     private val target = Marker(view).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); icon = circleIcon(view.context, Color.rgb(240, 124, 27), "▶"); setInfoWindow(null) }
+    private val checkpointMk = Marker(view).apply { setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); icon = circleIcon(view.context, Color.rgb(126, 87, 194), "C"); setInfoWindow(null) }
     private var missionShown: Mission? = null
 
     fun showMission(m: Mission, fit: Boolean) {
@@ -87,7 +88,7 @@ class MapHandle(val view: MapView) {
         view.invalidate()
     }
 
-    fun update(dronePos: LatLon?, yaw: Double, homePos: LatLon?, targetPos: LatLon?, follow: Boolean) {
+    fun update(dronePos: LatLon?, yaw: Double, homePos: LatLon?, targetPos: LatLon?, follow: Boolean, checkpoint: LatLon? = null) {
         fun place(mk: Marker, p: LatLon?) {
             if (p == null) { view.overlays.remove(mk); return }
             mk.position = GeoPoint(p.lat, p.lon)
@@ -95,6 +96,7 @@ class MapHandle(val view: MapView) {
         }
         place(home, homePos)
         place(target, targetPos)
+        place(checkpointMk, checkpoint)
         place(drone, dronePos)
         drone.rotation = (-yaw).toFloat()
         if (follow && dronePos != null) view.controller.setCenter(GeoPoint(dronePos.lat, dronePos.lon))

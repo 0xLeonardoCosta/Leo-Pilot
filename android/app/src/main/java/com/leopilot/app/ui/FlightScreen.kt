@@ -65,7 +65,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
         }
         val map: @Composable (Modifier) -> Unit = { mod -> MissionMap(mod) { h -> mapHandle = h; h.showMission(mission, fit = true) } }
         if (videoMain) video(Modifier.fillMaxSize(), true) else map(Modifier.fillMaxSize())
-        LaunchedEffect(tel.position, tel.yaw, es.target, mapHandle) { mapHandle?.update(tel.position, tel.yaw, tel.home, target?.pos, follow = !videoMain) }
+        LaunchedEffect(tel.position, tel.yaw, es.target, es.checkpoint, mapHandle) { mapHandle?.update(tel.position, tel.yaw, tel.home, target?.pos, follow = !videoMain, checkpoint = es.checkpoint?.pos) }
 
         // ---------------- controles (fora do notch e das barras)
         Box(Modifier.fillMaxSize().safeArea().padding(10.dp)) {
@@ -116,8 +116,12 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 Labeled(help, "Controle manual", "Devolve os sticks (mexer neles também)") {
                     AeroBubble(Icons.Default.PanTool, Aero.Sun, "Controle manual", 46.dp) { engine.takeManual() }
                 }
-                if (tel.isFlying) Labeled(help, "Pairar aqui (checkpoint)", "Para no lugar e espera sua decisão") {
-                    AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
+                // Botão roxo: 1º toque cria o checkpoint (salva a posição e paira); com checkpoint salvo, volta a ele e continua
+                val cpSaved = es.checkpoint != null && es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.RTH, Phase.ERROR)
+                if (cpSaved) Labeled(help, "Voltar ao checkpoint", "Vai ao ponto roxo e continua a linha") {
+                    AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 46.dp) { engine.resume() }
+                } else if (tel.isFlying) Labeled(help, "Criar checkpoint", "Salva este ponto e paira; depois volte a ele") {
+                    AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
                 }
             }
 
@@ -206,6 +210,11 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                             AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
                             AeroButton("Continuar mesmo assim", Modifier.fillMaxWidth(), color = Color(0xFF8FA3B8), dark = Color(0xFF5B6F86)) { engine.continueAnyway(p) }
                         }
+                        is Prompt.DroneTookOver -> {
+                            AeroButton(if (p.landing) "Deixar pousar (checkpoint salvo)" else "Deixar voltar (checkpoint salvo)", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark) { engine.dismissPrompt() }
+                            AeroButton(if (p.landing) "Cancelar pouso e voltar ao checkpoint" else "Cancelar retorno e voltar ao checkpoint", Modifier.fillMaxWidth(), color = Color(0xFF9575CD), dark = Color(0xFF5E35B1)) { engine.cancelTakeoverAndResume() }
+                            AeroButton(if (p.landing) "Cancelar pouso e pilotar" else "Cancelar retorno e pilotar", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.cancelTakeoverToManual() }
+                        }
                         is Prompt.OutsideTerrain -> AeroButton("Entendi") { engine.dismissPrompt() }
                         is Prompt.ControlLost -> AeroButton("OK") { engine.dismissPrompt() }
                     }
@@ -213,13 +222,20 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
             },
         )
     }
-    // depois do manual: retomar da posição salva ou do próximo waypoint
-    if (es.phase == Phase.MANUAL && es.prompt == null && es.resume != null) {
+    // Missão interrompida (manual, pausada, voltando): como continuar
+    if (es.phase in setOf(Phase.MANUAL, Phase.HOLD, Phase.RTH) && es.prompt == null && es.resume != null) {
         Box(Modifier.fillMaxSize().safeArea(), contentAlignment = Alignment.TopCenter) {
-            Row(Modifier.padding(top = 112.dp).aeroGlass(RoundedCornerShape(22.dp), dark = true).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Manual · ponto salvo: etapa ${es.resume.stage + 1}, WP ${es.resume.wp + 1}  ", style = Aero.onVideo)
-                TextButton(onClick = { engine.resume() }) { Text("RETOMAR DAQUI", color = Color(0xFF9DFF7A), fontWeight = FontWeight.Bold) }
-                TextButton(onClick = { engine.resumeFromNext() }) { Text("DO PRÓXIMO WP", color = Aero.Sun, fontWeight = FontWeight.Bold) }
+            Column(Modifier.padding(top = 112.dp).aeroGlass(RoundedCornerShape(22.dp), dark = true).padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val cp = es.checkpoint
+                Text(if (cp != null) "🟣 Checkpoint salvo · etapa ${es.resume.stage + 1}, rumo ao WP ${es.resume.wp + 1}" else "Ponto salvo · etapa ${es.resume.stage + 1}, trecho até o WP ${es.resume.wp + 1}",
+                    fontWeight = FontWeight.Bold, style = Aero.onVideo)
+                if (help) Text(if (cp != null) "Voe livre se quiser. Ao continuar, o drone vai ao ponto roxo e segue a linha de onde parou." else "Ao continuar, o drone volta ao início do trecho e refaz a linha.",
+                    fontSize = 11.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
+                Row {
+                    TextButton(onClick = { engine.resume() }) { Text(if (cp != null) "VOLTAR AO CHECKPOINT E CONTINUAR" else "CONTINUAR A MISSÃO", color = Color(0xFF9DFF7A), fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { engine.resumeFromNext() }) { Text("PULAR P/ O PRÓXIMO WP", color = Aero.Sun, fontWeight = FontWeight.Bold) }
+                    if (es.phase != Phase.RTH) TextButton(onClick = { engine.returnHome("RTH com checkpoint salvo") }) { Text("VOLTAR P/ CASA", color = Color(0xFFFF8A80), fontWeight = FontWeight.Bold) }
+                }
             }
         }
     }

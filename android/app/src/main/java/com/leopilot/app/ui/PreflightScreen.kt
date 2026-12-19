@@ -61,8 +61,10 @@ fun PreflightScreen(
 
             HorizontalDivider()
             if (resume != null) {
-                Text("Ponto salvo: etapa ${resume.stage + 1}, waypoint ${resume.wp + 1}", fontWeight = FontWeight.Medium, color = Blue)
-                AeroButton("RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark, enabled = !blocked) { askFailsafe = resume }
+                val cp = progress?.point
+                Text(if (cp != null) "🟣 Checkpoint salvo às ${localTime(cp.time)}: etapa ${resume.stage + 1}, rumo ao WP ${resume.wp + 1}. O drone decola, vai ao ponto roxo e continua a linha."
+                    else "Ponto salvo: etapa ${resume.stage + 1}, trecho até o WP ${resume.wp + 1}", fontWeight = FontWeight.Medium, color = Blue, fontSize = 13.sp)
+                AeroButton(if (cp != null) "RETOMAR DO CHECKPOINT" else "RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark, enabled = !blocked) { askFailsafe = resume }
             }
             if (m.stages.size > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +105,7 @@ fun PreflightScreen(
         }
         Box(Modifier.weight(1f).fillMaxHeight().aeroGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
             MissionMap(Modifier.fillMaxSize()) { h -> mapHandle = h; h.showMission(m, fit = true) }
-            LaunchedEffect(tel.position, tel.home, mapHandle) { mapHandle?.update(tel.position, tel.yaw, tel.home, null, follow = false) }
+            LaunchedEffect(tel.position, tel.home, mapHandle, es.checkpoint) { mapHandle?.update(tel.position, tel.yaw, tel.home, null, follow = false, checkpoint = progress?.point?.pos) }
         }
     }
     }

@@ -103,6 +103,15 @@ data class Telemetry(
     val whiteBalance: String = "",
     val photosLeft: Int = -1,
     val sdState: String = "",
+    /** Tensão total (mV), menor tensão de célula (mV) e temperatura da bateria (°C). */
+    val voltage: Int = -1,
+    val cellMin: Int = -1,
+    val batteryTemp: Double = Double.NaN,
+    val lowBatteryWarning: Boolean = false,
+    val seriousLowBatteryWarning: Boolean = false,
+    /** Contagem/execução do retorno inteligente por bateria (IDLE, COUNTING_DOWN, EXECUTED...). */
+    val smartRthState: String = "",
+    val isFailSafe: Boolean = false,
 )
 
 /** Distâncias a obstáculos (m). Setores horizontais em sentido horário a partir da frente do drone. */
@@ -188,8 +197,14 @@ object Drone {
         listen(FlightControllerKey.KeyWindWarning) { v -> _t.update { it.copy(windWarning = v?.name ?: "") } }
         listen(FlightControllerKey.KeyFailsafeAction) { v -> _t.update { it.copy(failsafeAction = v?.name ?: "") } }
         listen(FlightControllerKey.KeyLowBatteryRTHInfo) { v ->
-            _t.update { it.copy(batteryNeededToGoHome = v?.batteryPercentNeededToGoHome ?: -1, remainingFlightS = v?.remainingFlightTime ?: -1) }
+            _t.update { it.copy(batteryNeededToGoHome = v?.batteryPercentNeededToGoHome ?: -1, remainingFlightS = v?.remainingFlightTime ?: -1, smartRthState = v?.lowBatteryRTHStatus?.name ?: "") }
         }
+        listen(BatteryKey.KeyVoltage) { v -> _t.update { it.copy(voltage = v ?: -1) } }
+        listen(BatteryKey.KeyCellVoltages) { v -> _t.update { it.copy(cellMin = v?.filter { c -> c > 0 }?.minOrNull() ?: -1) } }
+        listen(BatteryKey.KeyBatteryTemperature) { v -> _t.update { it.copy(batteryTemp = v ?: Double.NaN) } }
+        listen(FlightControllerKey.KeyIsLowBatteryWarning) { v -> _t.update { it.copy(lowBatteryWarning = v == true) } }
+        listen(FlightControllerKey.KeyIsSeriousLowBatteryWarning) { v -> _t.update { it.copy(seriousLowBatteryWarning = v == true) } }
+        listen(FlightControllerKey.KeyIsFailSafe) { v -> _t.update { it.copy(isFailSafe = v == true) } }
         listen(FlightControllerKey.KeyFlightTimeInSeconds) { v -> _t.update { it.copy(flightTimeS = v ?: 0) } }
         listen(FlightControllerKey.KeyWindSpeed) { v -> _t.update { it.copy(windSpeed = (v ?: -10) / 10.0) } } // dm/s
         listen(FlightControllerKey.KeyRemoteControllerFlightMode) { v ->
@@ -270,6 +285,7 @@ object Drone {
 
     suspend fun takeoff() = action(FlightControllerKey.KeyStartTakeoff)
     suspend fun land() = action(FlightControllerKey.KeyStartAutoLanding)
+    suspend fun stopLanding() = action(FlightControllerKey.KeyStopAutoLanding)
     suspend fun confirmLanding() = action(FlightControllerKey.KeyConfirmLanding)
     suspend fun goHome() = action(FlightControllerKey.KeyStartGoHome)
     suspend fun stopGoHome() = action(FlightControllerKey.KeyStopGoHome)
@@ -385,4 +401,15 @@ internal fun fmtEv(name: String): String {
     return (if (name.startsWith("NEG")) "−" else "+") + num
 }
 
-class DjiException(val error: IDJIError) : Exception("${error.description()} (${error.errorCode()})")
+class DjiException(val error: IDJIError) : Exception(
+    listOfNotNull(error.description()?.takeIf { it.isNotBlank() && it != "null" }, error.hint()?.takeIf { it.isNotBlank() && it != "null" }).firstOrNull()
+        ?.let { "$it (${error.errorCode()})" } ?: djiErrorText(error.errorCode())
+)
+
+/** Tradução dos códigos de erro da DJI que já apareceram nos testes. */
+fun djiErrorText(code: String?): String = when (code) {
+    "CANNOT_START_TASK_VLOTAGE_ALARM", "CANNOT_START_TASK_VOLTAGE_ALARM" -> "a bateria do drone está com alarme de tensão ($code)"
+    "CONTROL_AUTH_LANDING" -> "o drone está pousando e não aceita comandos ($code)"
+    "SYSTEM_ERROR" -> "o drone recusou o comando agora ($code) — veja os avisos no DJI Fly"
+    else -> code ?: "erro desconhecido"
+}
