@@ -522,7 +522,8 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         val ob = tel.obstacle
         val sp = hypot(lastCmdN, lastCmdE)
         debug.obstacleAhead = if (ob != null) Guidance.obstacleAhead(ob.horizontal, ob.sectorDeg, tel.yaw, lastCmdN, lastCmdE) else Double.POSITIVE_INFINITY
-        if (opts.obstacleStop && ob != null && System.currentTimeMillis() - ob.time < 1500) {
+        // No simulador os sensores enxergam o ambiente real (mesa, parede): só registra, não para
+        if (opts.obstacleStop && !tel.simulator && ob != null && System.currentTimeMillis() - ob.time < 1500) {
             val d = debug.obstacleAhead
             if (d < max(6.0, sp * 1.5 + 3)) {
                 hover(); saveResume(); log("obstaculo", "Obstáculo a %.1f m".format(d))
@@ -597,7 +598,7 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
 
     private fun hold() = send(0.0, 0.0, if (t.altitude > 1) t.altitude else _s.value.targetAlt, t.yaw)
 
-    private suspend fun hover() { repeat(10) { hold(); delay(100) } }
+    private suspend fun hover() { repeat(10) { tick(System.currentTimeMillis()); hold(); delay(100) } }
 
     private suspend fun takePhoto(tel: Telemetry, gimbal: Double) {
         lastPhotoAt = System.currentTimeMillis()
