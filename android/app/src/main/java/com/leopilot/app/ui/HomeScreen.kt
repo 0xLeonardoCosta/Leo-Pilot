@@ -67,21 +67,18 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                     Text("Meus voos", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), style = Aero.onVideo)
                     if (ui.syncing) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 3.dp)
                     Spacer(Modifier.width(8.dp))
-                    AeroButton("Planejar", icon = Icons.Default.Map, onClick = { onPlanner(null) })
+                    AeroButton("Criar voo", icon = Icons.Default.Add, onClick = { onPlanner(NEW_MISSION) })
                     Spacer(Modifier.width(8.dp))
                     AeroBubble(Icons.Default.Sync, Aero.Aqua, "Sincronizar", 52.dp, onClick = onSync)
                 }
-                Text("Planeje aqui (Planejar) ou no site: as missões ficam no celular para usar sem internet e vão ao Drive.", fontSize = 14.sp, style = Aero.onVideo)
+                Text("Crie aqui (Criar voo) ou no site; o lápis edita um voo. As missões ficam no celular para usar sem internet e vão ao Drive.", fontSize = 14.sp, style = Aero.onVideo)
                 Spacer(Modifier.height(12.dp))
-                if (ui.missions.isEmpty()) Text("Nenhuma missão ainda. Toque em Planejar para criar a primeira.", Modifier.aeroGlass().padding(24.dp), color = Aero.InkSoft)
+                if (ui.missions.isEmpty()) Text("Nenhuma missão ainda. Toque em Criar voo para fazer a primeira.", Modifier.aeroGlass().padding(24.dp), color = Aero.InkSoft)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(ui.missions, key = { it.mission.id }) { item ->
                         val m = item.mission
                         Row(Modifier.fillMaxWidth().aeroGlass(RoundedCornerShape(20.dp)).clickable { onOpen(item) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).shadow(4.dp, CircleShape).clip(CircleShape)
-                                .background(Brush.verticalGradient(listOf(Color(0xFFFFD08A), Aero.Ember))).glossTop(0.5f), contentAlignment = Alignment.Center) {
-                                Text(typeIcon(m.type), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            }
+                            MissionTypeIcon(m.type, 52.dp)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(m.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Aero.Ink)

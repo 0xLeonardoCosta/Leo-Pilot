@@ -43,6 +43,9 @@ import org.json.JSONObject
 import java.io.File
 
 /** Endereço do planejador (o mesmo site): a chave do Google Maps só vale para este domínio. */
+/** Abre o planejador já na janela de novo voo. */
+const val NEW_MISSION = "__new__"
+
 const val PLANNER_URL = "https://0xleonardocosta.github.io/Leo-Pilot/"
 private const val PLANNER_HOST = "0xleonardocosta.github.io"
 
@@ -80,7 +83,8 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
         else w.evaluateJavascript("(window.__lp && window.__lp.back) ? window.__lp.back() : false") { r -> if (r != "true") exit() }
     }
 
-    AeroSky {
+    // fundo branco como o painel do planejador: a faixa do notch fica limpa (sem o céu do app)
+    Box(Modifier.fillMaxSize().background(Color.White)) {
         Box(Modifier.fillMaxSize().safeArea()) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
@@ -105,7 +109,11 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
                         }
                         override fun onPageFinished(view: WebView, url: String?) {
                             loading = false
-                            openMissionId?.let { id -> view.evaluateJavascript("setTimeout(() => window.__lp && window.__lp.open(${JSONObject.quote(id)}), 300)", null) }
+                            when (openMissionId) {
+                                null -> {}
+                                NEW_MISSION -> view.evaluateJavascript("setTimeout(() => window.__lp && window.__lp.newMission(), 300)", null)
+                                else -> view.evaluateJavascript("setTimeout(() => window.__lp && window.__lp.open(${JSONObject.quote(openMissionId)}), 300)", null)
+                            }
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -129,9 +137,9 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
                 }
             })
             if (loading) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color.White)
+                CircularProgressIndicator(color = Aero.AquaDark)
                 Spacer(Modifier.height(10.dp))
-                Text("Abrindo o planejador…", style = Aero.onVideo)
+                Text("Abrindo o planejador…", color = Aero.Ink)
             }
         }
     }
