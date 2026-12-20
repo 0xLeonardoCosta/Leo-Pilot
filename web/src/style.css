@@ -5,7 +5,9 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; color: var(--text); }
-#app { display: flex; height: 100vh; }
+/* height 100% (não 100vh): dentro do app Android o vh pode valer 0 e esconder mapa e lista */
+#app { display: flex; height: 100%; }
+body.in-app .web-only { display: none !important; }
 .hidden { display: none !important; }
 
 /* Painel */
@@ -116,8 +118,8 @@ dialog { border: 0; border-radius: 8px; padding: 0; box-shadow: 0 10px 40px rgba
 
 @media (max-width: 800px) {
   #app { flex-direction: column-reverse; }
-  #panel { width: 100%; height: 55vh; min-width: 0; }
-  #main { height: 45vh; flex: none; }
+  #panel { width: 100%; height: 55%; min-width: 0; }
+  #main { height: 45%; flex: none; }
   #map-tools input { width: 160px; }
 }
 

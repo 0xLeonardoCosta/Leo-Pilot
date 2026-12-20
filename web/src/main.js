@@ -538,6 +538,10 @@ async function syncDrive() {
       m.driveSynced = true; up++;
     }
     saveMissions(); renderList();
+    // guarda a chave do mapa no Drive para o planejador do app usar
+    if (!drive.isNative && cfg.googleKey && localStorage.getItem('lp.cfgSaved') !== cfg.googleKey) {
+      drive.saveConfig({ googleKey: cfg.googleKey }).then(() => localStorage.setItem('lp.cfgSaved', cfg.googleKey)).catch((e) => console.warn(e));
+    }
 
 // Reconecta ao Drive automaticamente no primeiro clique (o Google exige um gesto do usuário)
 if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
@@ -561,6 +565,9 @@ $('#dlg-settings').addEventListener('close', () => {
   cfg = { googleKey: $('#cfg-key').value.trim(), clientId: $('#cfg-client').value.trim() };
   localStorage.setItem(LS_CFG, JSON.stringify(cfg));
   if (keyChanged) mapApi.setBase(cfg.googleKey);
+  if (keyChanged && cfg.googleKey && drive.isConnected() && !drive.isNative) {
+    drive.saveConfig({ googleKey: cfg.googleKey }).then(() => localStorage.setItem('lp.cfgSaved', cfg.googleKey)).catch((e) => console.warn(e));
+  }
   renderDriveBar();
 });
 
@@ -618,7 +625,12 @@ if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
 
 // No app Android: o Drive já está autorizado (sincroniza ao abrir) e há um botão para voltar ao app
 if (drive.isNative) {
+  document.body.classList.add('in-app');
   syncDrive();
+  // chave do Google Maps guardada pelo site no Drive
+  if (!cfg.googleKey) drive.loadConfig().then((c) => {
+    if (c?.googleKey) { cfg.googleKey = c.googleKey; localStorage.setItem(LS_CFG, JSON.stringify(cfg)); mapApi.setBase(cfg.googleKey); toast('Mapa do Google ativado', 'ok'); }
+  }).catch(() => {});
   const b = Object.assign(document.createElement('button'), { className: 'icon', title: 'Voltar ao app', textContent: '⌂' });
   b.onclick = () => drive.native('exit');
   document.querySelector('#view-list .panel-head').prepend(b);

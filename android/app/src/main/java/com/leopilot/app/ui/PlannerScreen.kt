@@ -84,6 +84,8 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
         Box(Modifier.fillMaxSize().safeArea()) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
+                    // sem isso o WebView mede a página com altura 0 (vh = 0): mapa e lista somem
+                    layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.databaseEnabled = true
@@ -107,6 +109,11 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                            if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR)
+                                android.util.Log.w("LeoPilotPlanner", "${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                            return false
+                        }
                         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) {
                             callback.invoke(origin, Uri.parse(origin ?: "").host == PLANNER_HOST, false)
                         }
@@ -161,6 +168,7 @@ private class PlannerBridge(
                     "list" -> vm.plannerList(activity)
                     "download" -> vm.plannerDownload(activity, args.getString(0))
                     "save" -> JSONObject().put("id", vm.plannerSave(activity, args.getString(0), args.optString(1).takeIf { it.isNotEmpty() && it != "null" })).toString()
+                    "getConfig" -> vm.drive.readFile(activity, "leopilot-config.json") ?: "null"
                     "delete" -> { vm.plannerDelete(activity, args.getString(0)); "null" }
                     "saveFile" -> JSONObject().put("name", saveToDownloads(web.context, args.getString(0), args.getString(1), args.optString(2, "text/plain"))).toString()
                     else -> throw IllegalArgumentException("Função desconhecida: $method")

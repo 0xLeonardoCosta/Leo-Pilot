@@ -120,3 +120,28 @@ export async function deleteMission(fileId) {
   if (isNative) return native('delete', fileId);
   await api(`${API}/files/${fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
 }
+
+// ---------- Configuração compartilhada (chave do Google Maps) ----------
+// O site guarda a chave num arquivo da pasta Leo Pilot; o planejador do app lê de lá
+// (digitar a chave no celular não é prático). A chave já é restrita ao endereço do site.
+const CONFIG = 'leopilot-config.json';
+
+export async function loadConfig() {
+  if (isNative) return native('getConfig');
+  const fid = await ensureFolder();
+  const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='${CONFIG}'`);
+  const f = (await api(`${API}/files?q=${q}&fields=files(id)`)).files[0];
+  return f ? api(`${API}/files/${f.id}?alt=media`) : null;
+}
+
+export async function saveConfig(obj) {
+  if (isNative) return;
+  const fid = await ensureFolder();
+  const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='${CONFIG}'`);
+  const f = (await api(`${API}/files?q=${q}&fields=files(id)`)).files[0];
+  const meta = { name: CONFIG, mimeType: 'application/json', ...(f ? {} : { parents: [fid] }) };
+  const boundary = 'leopilot' + Math.random().toString(36).slice(2);
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(obj)}\r\n--${boundary}--`;
+  const url = f ? `${UPLOAD}/files/${f.id}?uploadType=multipart` : `${UPLOAD}/files?uploadType=multipart`;
+  await api(url, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+}

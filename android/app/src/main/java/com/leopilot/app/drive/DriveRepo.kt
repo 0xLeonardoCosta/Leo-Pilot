@@ -172,6 +172,13 @@ class DriveRepo(private val context: Context) {
         JSONObject(http(if (existingId != null) "PATCH" else "POST", url, body.toByteArray(), "multipart/related; boundary=$boundary")).getString("id")
     }
 
+    /** Conteúdo de um arquivo da pasta pelo nome (null se não existir). */
+    suspend fun readFile(activity: Activity?, name: String): String? = withAuth(activity) {
+        val f = folder()
+        val a = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name='${name.replace("'", "\\'")}'")}&fields=files(id)")).getJSONArray("files")
+        if (a.length() == 0) null else http("GET", "$API/files/${a.getJSONObject(0).getString("id")}?alt=media")
+    }
+
     /** Manda para a lixeira do Drive (recuperável por 30 dias). */
     suspend fun trash(activity: Activity?, fileId: String) {
         withAuth(activity) { http("PATCH", "$API/files/$fileId", JSONObject().put("trashed", true).toString().toByteArray()) }
