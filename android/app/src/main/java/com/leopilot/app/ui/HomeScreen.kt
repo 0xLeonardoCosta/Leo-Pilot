@@ -54,12 +54,8 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                 StatusRow("Drone", tel.connected, if (tel.connected) "${tel.productType.replace('_', ' ')} · 🔋 ${tel.battery}% · GPS ${tel.gpsSatellites}" else "Ligue o drone")
                 StatusRow("Google Drive", ui.driveConnected, ui.driveStatus)
                 if (!ui.driveConnected) AeroButton("Conectar Google Drive", Modifier.fillMaxWidth(), icon = Icons.Default.CloudSync, onClick = onConnectDrive)
-                if (prefs.simulator || tel.simulator) {
-                    Text("⚠ SIMULADOR LIGADO — tire as hélices", color = Color.White, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Aero.Sun, Aero.Ember))).padding(10.dp))
-                }
                 Spacer(Modifier.weight(1f))
-                AeroButton("Central de Segurança e simulador", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { onSafety() }
+                AeroButton("Central de Segurança", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { onSafety() }
             }
             // Missões
             Column(Modifier.weight(1f).fillMaxHeight()) {

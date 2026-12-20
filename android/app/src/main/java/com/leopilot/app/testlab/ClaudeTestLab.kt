@@ -76,7 +76,11 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
     private val progressDir = File(filesDir, "progress").apply { mkdirs() }
     private val outDir = File(filesDir, "testlab").apply { mkdirs() }
     private val boxes = mutableListOf<BlackBox>()
+    private val _engine = kotlinx.coroutines.flow.MutableStateFlow<MissionEngine?>(null)
+    /** Missão que a simulação está executando agora (para a tela mostrar a rota em realidade aumentada). */
+    val engine = _engine.asStateFlow()
     private var eng: MissionEngine? = null
+        set(v) { field = v; _engine.value = v }
     private var home: LatLon = LatLon(-1.4684, -48.5060)
     private val tel: Telemetry get() = Drone.telemetry.value
     private val es get() = eng!!.state.value
@@ -579,7 +583,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
             .put("testes", JSONArray(cases.map { c -> JSONObject().put("id", c.id).put("nome", c.name).put("status", c.status.name).put("detalhe", c.detail).put("s", c.seconds).put("medidas", JSONObject(c.metrics.mapValues { (_, v) -> if (v is Double && (v.isNaN() || v.isInfinite())) JSONObject.NULL else v })) }))
             .put("registro", JSONArray(_s.value.log))
         val json = File(outDir, "LeoPilot_TesteClaude_$stamp.json").apply { writeText(j.toString(2)) }
-        val md = StringBuilder("# Simulador Claude — bateria de testes\n\n")
+        val md = StringBuilder("# Simulação de voo — bateria de testes\n\n")
             .append("- App ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · início ${iso(startedAt)}\n")
             .append("- **$pass aprovados · $fail falhas · $skip pulados**${if (_s.value.aborted) " · interrompido" else ""}\n\n| | Teste | Resultado |\n|---|---|---|\n")
         cases.forEach { c -> md.append("| ${when (c.status) { TStatus.PASS -> "✅"; TStatus.FAIL -> "❌"; else -> "⏭" }} | ${c.name} | ${c.detail.replace("|", "/")} |\n") }

@@ -36,7 +36,6 @@ data class UiState(
 
 /** Preferências de segurança do piloto (Central de Segurança). */
 data class PilotPrefs(
-    val simulator: Boolean = false,
     // antes de decolar
     val takeoffBatteryMin: Int = 60,
     val gpsMin: Int = 10,
@@ -90,16 +89,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = PilotPrefs()
         fun i(k: String, v: Int) = j.optInt(k, v)
         fun b(k: String, v: Boolean) = j.optBoolean(k, v)
+        // Itens tirados da Central de Segurança ficam nos valores padrão (seguros)
         return PilotPrefs(
-            simulator = sp.getBoolean("simulator", false),
-            takeoffBatteryMin = i("takeoffBatteryMin", d.takeoffBatteryMin), gpsMin = i("gpsMin", d.gpsMin), blockPreflight = b("blockPreflight", d.blockPreflight),
-            batteryMin = i("batteryMin", sp.getInt("batteryMin", d.batteryMin)), autoRthOnBattery = b("autoRth", sp.getBoolean("autoRth", d.autoRthOnBattery)),
-            batteryWarnMargin = i("batteryWarnMargin", d.batteryWarnMargin),
+            takeoffBatteryMin = i("takeoffBatteryMin", d.takeoffBatteryMin),
+            batteryMin = i("batteryMin", sp.getInt("batteryMin", d.batteryMin)),
             failsafe = j.optString("failsafe", sp.getString("failsafe", d.failsafe) ?: d.failsafe), rthAuto = b("rthAuto", d.rthAuto), rthHeight = i("rthHeight", d.rthHeight),
             heightLimit = i("heightLimit", d.heightLimit), distanceLimitOn = b("distanceLimitOn", d.distanceLimitOn), distanceLimit = i("distanceLimit", d.distanceLimit),
-            obstacleStop = b("obstacleStop", sp.getBoolean("obstacleStop", d.obstacleStop)), obstacleDistance = i("obstacleDistance", d.obstacleDistance),
-            terrainCheck = b("terrainCheck", d.terrainCheck), terrainMinClearance = i("terrainMin", sp.getInt("terrainMin", d.terrainMinClearance)),
-            windMax = i("windMax", d.windMax), signalWarn = i("signalWarn", d.signalWarn),
+            obstacleStop = b("obstacleStop", sp.getBoolean("obstacleStop", d.obstacleStop)),
+            terrainCheck = b("terrainCheck", d.terrainCheck),
+            windMax = i("windMax", d.windMax),
         )
     }
 
@@ -113,7 +111,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .put("obstacleStop", p.obstacleStop).put("obstacleDistance", p.obstacleDistance)
             .put("terrainCheck", p.terrainCheck).put("terrainMin", p.terrainMinClearance)
             .put("windMax", p.windMax).put("signalWarn", p.signalWarn)
-        sp.edit().putString("safety", j.toString()).putBoolean("simulator", p.simulator).apply()
+        sp.edit().putString("safety", j.toString()).apply()
     }
 
     val driveWasConnected get() = sp.getBoolean("driveOn", false)
@@ -278,6 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     val labState get() = lab.state
+    val labEngine get() = lab.engine
 
     fun startTestLab() {
         val at = _ui.value.selected?.mission?.refTakeoff ?: _ui.value.missions.firstOrNull()?.mission?.refTakeoff
@@ -328,14 +327,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             gpsMin = p.gpsMin,
             signalWarn = p.signalWarn,
         )
-    }
-
-    fun toggleSimulator(on: Boolean, at: MissionItem? = null) = viewModelScope.launch {
-        val m = at?.mission ?: _ui.value.selected?.mission
-        val at = m?.refTakeoff ?: Drone.telemetry.value.position
-        val r = if (on) { if (at == null) Result.failure(IllegalStateException("Abra uma missão para simular no local dela")) else Drone.startSimulator(at) } else Drone.stopSimulator()
-        r.onSuccess { updatePrefs(_prefs.value.copy(simulator = on)); toast(if (on) "Simulador ligado — tire as hélices!" else "Simulador desligado") }
-            .onFailure { toast("Simulador: ${it.message}") }
     }
 
     override fun onCleared() { engine?.destroy() }

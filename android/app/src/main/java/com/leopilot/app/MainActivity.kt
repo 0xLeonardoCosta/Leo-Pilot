@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
                     when (ui.screen) {
                         Screen.FLIGHT -> vm.go(Screen.PREFLIGHT)
                         Screen.PREFLIGHT, Screen.SAFETY -> vm.go(Screen.HOME)
-                        Screen.TESTLAB -> if (labRunning) vm.toast("Bateria de testes em andamento — use \"Parar testes\" antes de sair") else vm.go(Screen.SAFETY)
+                        Screen.TESTLAB -> if (labRunning) vm.toast("Simulação em andamento — use \"Parar\" antes de sair") else vm.go(Screen.SAFETY)
                         Screen.HOME -> confirmExit = true
                         Screen.PLANNER -> vm.closePlanner()
                     }
@@ -101,18 +101,17 @@ class MainActivity : ComponentActivity() {
                     Screen.PLANNER -> com.leopilot.app.ui.PlannerScreen(vm, vm.plannerOpenId, onExit = { vm.closePlanner() })
                     Screen.SAFETY -> com.leopilot.app.ui.SafetyScreen(prefs, tel, ui.missions, ui.selected,
                         onChange = { vm.updatePrefs(it) },
-                        onSimulator = { on, at -> vm.toggleSimulator(on, at) },
                         onBack = { vm.go(Screen.HOME) },
                         onTestLab = { vm.go(Screen.TESTLAB) })
                     Screen.TESTLAB -> {
                         val lab by vm.labState.collectAsState()
-                        com.leopilot.app.ui.TestLabScreen(lab, tel, onStart = { vm.startTestLab() }, onStop = { vm.stopTestLab() }, onBack = { vm.go(Screen.SAFETY) },
+                        com.leopilot.app.ui.TestLabScreen(lab, tel, vm.labEngine, onStart = { vm.startTestLab() }, onStop = { vm.stopTestLab() }, onBack = { vm.go(Screen.SAFETY) },
                             onResend = { vm.resendLabReports(this@MainActivity) },
                             onShare = {
                                 val txt = vm.latestLabReport()
                                 if (txt == null) vm.toast("Nenhum relatório ainda") else startActivity(android.content.Intent.createChooser(
                                     android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, txt)
-                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Leo Pilot — relatório do Simulador Claude"), "Enviar relatório"))
+                                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Leo Pilot — relatório da simulação de voo"), "Enviar relatório"))
                             })
                     }
                     Screen.PREFLIGHT -> ui.selected?.let { item ->

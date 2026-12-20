@@ -124,7 +124,7 @@ class LiveDebug {
 }
 
 /** Executa a missão pelo Virtual Stick, a 10 Hz. */
-class MissionEngine(private val mission: Mission, private val progress: MissionProgress) {
+class MissionEngine(val mission: Mission, private val progress: MissionProgress) {
     val debug = LiveDebug()
     private var lastTick = 0L
     /** Solo da decolagem desta sessão de voo (mantido entre pausas no ar). */

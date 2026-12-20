@@ -281,7 +281,7 @@ private fun TopChip(label: String, value: String, help: Boolean, hint: String, c
 }
 
 @Composable
-private fun Pill(text: String, color: Color) {
+internal fun Pill(text: String, color: Color) {
     Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp,
         modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(50)).background(color).padding(horizontal = 8.dp, vertical = 3.dp))
 }
