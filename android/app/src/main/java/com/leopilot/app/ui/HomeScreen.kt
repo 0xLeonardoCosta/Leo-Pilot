@@ -36,7 +36,7 @@ val OkGreen = Aero.LeafDark
 val Danger = Aero.Ruby
 
 @Composable
-fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit) {
+fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit, onPlanner: (String?) -> Unit) {
     AeroSky {
         Row(Modifier.fillMaxSize().safeArea().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Painel de status (vidro)
@@ -67,11 +67,13 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                     Text("Meus voos", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), style = Aero.onVideo)
                     if (ui.syncing) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 3.dp)
                     Spacer(Modifier.width(8.dp))
+                    AeroButton("Planejar", icon = Icons.Default.Map, onClick = { onPlanner(null) })
+                    Spacer(Modifier.width(8.dp))
                     AeroBubble(Icons.Default.Sync, Aero.Aqua, "Sincronizar", 52.dp, onClick = onSync)
                 }
-                Text("Planeje no site: as missões chegam aqui sozinhas e ficam salvas para usar sem internet.", fontSize = 14.sp, style = Aero.onVideo)
+                Text("Planeje aqui (Planejar) ou no site: as missões ficam no celular para usar sem internet e vão ao Drive.", fontSize = 14.sp, style = Aero.onVideo)
                 Spacer(Modifier.height(12.dp))
-                if (ui.missions.isEmpty()) Text("Nenhuma missão ainda. Planeje no site e toque em sincronizar.", Modifier.aeroGlass().padding(24.dp), color = Aero.InkSoft)
+                if (ui.missions.isEmpty()) Text("Nenhuma missão ainda. Toque em Planejar para criar a primeira.", Modifier.aeroGlass().padding(24.dp), color = Aero.InkSoft)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(ui.missions, key = { it.mission.id }) { item ->
                         val m = item.mission
@@ -86,6 +88,7 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                                 val st = m.stats
                                 Text("${typeName(m.type)} · ⏱ ${fmtMin(st.optDouble("time"))} · 📍 ${m.allWaypoints.size} · 📷 ${st.optInt("photos")} · ${m.stages.size} etapa(s)", color = Aero.InkSoft, fontSize = 13.sp)
                             }
+                            IconButton(onClick = { onPlanner(m.id) }) { Icon(Icons.Default.Edit, "Editar no planejador", tint = Aero.AquaDark) }
                             Icon(Icons.Default.ChevronRight, null, tint = Aero.AquaDark)
                         }
                     }

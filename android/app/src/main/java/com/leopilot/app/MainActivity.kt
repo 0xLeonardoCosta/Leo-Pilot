@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                         Screen.PREFLIGHT, Screen.SAFETY -> vm.go(Screen.HOME)
                         Screen.TESTLAB -> if (labRunning) vm.toast("Bateria de testes em andamento — use \"Parar testes\" antes de sair") else vm.go(Screen.SAFETY)
                         Screen.HOME -> confirmExit = true
+                        Screen.PLANNER -> vm.closePlanner()
                     }
                 }
                 if (confirmExit) androidx.compose.material3.AlertDialog(
@@ -95,7 +96,9 @@ class MainActivity : ComponentActivity() {
                         onConnectDrive = { connectDrive(silent = false) },
                         onSync = { if (vm.drive.signedIn) vm.sync(this) else connectDrive(silent = false) },
                         onOpen = { vm.open(it) },
-                        onSafety = { vm.go(Screen.SAFETY) })
+                        onSafety = { vm.go(Screen.SAFETY) },
+                        onPlanner = { vm.openPlanner(it) })
+                    Screen.PLANNER -> com.leopilot.app.ui.PlannerScreen(vm, vm.plannerOpenId, onExit = { vm.closePlanner() })
                     Screen.SAFETY -> com.leopilot.app.ui.SafetyScreen(prefs, tel, ui.missions, ui.selected,
                         onChange = { vm.updatePrefs(it) },
                         onSimulator = { on, at -> vm.toggleSimulator(on, at) },

@@ -1,5 +1,6 @@
 // Exportação: missão Leo Pilot (JSON lido pelo app), KML, GeoJSON e CSV em SIRGAS 2000 / UTM.
 import { sirgasUtmFor, toUtm } from './geo.js';
+import { isNative, native } from './drive.js';
 
 export const FORMAT = 'leo-pilot-mission';
 export const FORMAT_VERSION = 1;
@@ -75,6 +76,8 @@ export function utmCsv(plan) {
 }
 
 export function download(filename, text, mime = 'text/plain') {
+  // no app: salva em Downloads do celular (o WebView não baixa blobs)
+  if (isNative) return native('saveFile', filename, text, mime);
   const blob = new Blob([text], { type: `${mime};charset=utf-8` });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
   document.body.appendChild(a); a.click(); a.remove();

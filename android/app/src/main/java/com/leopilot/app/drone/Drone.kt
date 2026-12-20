@@ -15,6 +15,7 @@ import dji.sdk.keyvalue.key.KeyTools
 import dji.sdk.keyvalue.key.ProductKey
 import dji.sdk.keyvalue.key.RemoteControllerKey
 import dji.sdk.keyvalue.value.camera.CameraMode
+import dji.sdk.keyvalue.value.camera.PhotoFileFormat
 import dji.sdk.keyvalue.value.common.ComponentIndexType
 import dji.sdk.keyvalue.value.common.EmptyMsg
 import dji.sdk.keyvalue.value.common.LocationCoordinate2D
@@ -287,9 +288,9 @@ object Drone {
     }
 
     /** Lê um valor do drone (null se falhar). */
-    suspend fun <T> read(info: DJIKeyInfo<T>): T? = suspendCancellableCoroutine { c ->
+    suspend fun <T> read(info: DJIKeyInfo<T>, index: ComponentIndexType? = null): T? = suspendCancellableCoroutine { c ->
         runCatching {
-            km.getValue(KeyTools.createKey(info), object : CommonCallbacks.CompletionCallbackWithParam<T> {
+            km.getValue(if (index != null) KeyTools.createKey(info, index) else KeyTools.createKey(info), object : CommonCallbacks.CompletionCallbackWithParam<T> {
                 override fun onSuccess(v: T) { if (c.isActive) c.resume(v) }
                 override fun onFailure(e: IDJIError) { if (c.isActive) c.resume(null) }
             })
@@ -319,6 +320,10 @@ object Drone {
     /** 12 MP = PHOTO_NORMAL; 48 MP = PHOTO_HIGH_RESOLUTION (quando o drone aceitar). */
     suspend fun setPhotoResolution(res: String): Result<Unit> =
         set(CameraKey.KeyCameraMode, if (res == "48MP") CameraMode.PHOTO_HIGH_RESOLUTION else CameraMode.PHOTO_NORMAL, ComponentIndexType.LEFT_OR_MAIN)
+
+    /** Formato das fotos (JPEG, RAW_JPEG…); null se não conseguir ler. */
+    suspend fun photoFormat(): PhotoFileFormat? = read(CameraKey.KeyPhotoFileFormat, ComponentIndexType.LEFT_OR_MAIN)
+    suspend fun setPhotoFormat(f: PhotoFileFormat) = set(CameraKey.KeyPhotoFileFormat, f, ComponentIndexType.LEFT_OR_MAIN)
 
     suspend fun setVideoMode() = set(CameraKey.KeyCameraMode, CameraMode.VIDEO_NORMAL, ComponentIndexType.LEFT_OR_MAIN)
 

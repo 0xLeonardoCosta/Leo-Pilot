@@ -66,3 +66,21 @@ O app não precisa de nenhum código ou segredo além disso: o Google reconhece 
 3. **Missão real.**
 
 O app confere a todo momento se o drone se move na direção comandada. Se não bater (por exemplo, um eixo do SDK invertido), ele para e avisa. Isso protege o primeiro voo contra um erro que só aparece com o drone de verdade.
+
+## Planejador dentro do app
+
+Na tela inicial, **Planejar** abre o mesmo planejador do site dentro do app (o lápis ao lado de
+cada missão abre direto nela). Tudo funciona igual: criar, editar, renomear, duplicar, excluir e
+exportar. Diferenças:
+
+- Sem PIN e sem login do Google no planejador: ele usa o Google Drive já conectado no app.
+- Ao salvar, a missão fica no celular na hora (dá para voar sem internet) e vai ao Drive.
+- Exportações (KML, GeoJSON, CSV UTM, .json) vão para **Downloads/LeoPilot**.
+- Se a rota de uma missão mudar, o checkpoint antigo dela é descartado (o histórico e as fotos ficam).
+- O planejador precisa de internet para o mapa e o terreno; sem rede, abre a última cópia guardada.
+- A chave do Google Maps é digitada uma vez em ⚙ dentro do planejador do app (sem ela, usa Esri/OSM).
+
+## Formato das fotos
+
+Nas missões de foto o app põe a câmera em **JPEG** (o DNG tem ~25 MB por foto e enche o cartão).
+Ao terminar a missão, volta o formato que estava antes.

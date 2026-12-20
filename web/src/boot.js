@@ -52,5 +52,6 @@ function showLock() {
   });
 }
 
-if ((localStorage.getItem(KEY) || sessionStorage.getItem(KEY)) === PIN.hash) start();
+// dentro do app Android o acesso já é do dono do celular: sem PIN
+if (window.LeoPilotNative || (localStorage.getItem(KEY) || sessionStorage.getItem(KEY)) === PIN.hash) start();
 else showLock();

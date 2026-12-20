@@ -151,6 +151,32 @@ class DriveRepo(private val context: Context) {
         }
     }
 
+    // ---------------------------------------------------------------- planejador dentro do app
+
+    /** Lista das missões no formato que o planejador web espera (id, name, modifiedTime, appProperties). */
+    suspend fun listMissionsJson(activity: Activity?): String = withAuth(activity) {
+        val f = folder()
+        JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name contains '.leopilot.json'")}&fields=${q("files(id,name,modifiedTime,appProperties)")}&orderBy=modifiedTime%20desc&pageSize=200"))
+            .getJSONArray("files").toString()
+    }
+
+    /** Cria ou atualiza o arquivo de uma missão (nome e appProperties como o site faz). Retorna o id. */
+    suspend fun saveMissionDoc(activity: Activity?, doc: JSONObject, existingId: String?): String = withAuth(activity) {
+        val f = folder()
+        val meta = JSONObject().put("name", "${doc.optString("name", "missao")}.leopilot.json").put("mimeType", "application/json")
+            .put("appProperties", JSONObject().put("missionId", doc.optString("id")).put("type", doc.optString("type")))
+        if (existingId == null) meta.put("parents", org.json.JSONArray().put(f))
+        val boundary = "leopilot${System.nanoTime()}"
+        val body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/json\r\n\r\n$doc\r\n--$boundary--"
+        val url = if (existingId != null) "$UPLOAD/files/$existingId?uploadType=multipart" else "$UPLOAD/files?uploadType=multipart"
+        JSONObject(http(if (existingId != null) "PATCH" else "POST", url, body.toByteArray(), "multipart/related; boundary=$boundary")).getString("id")
+    }
+
+    /** Manda para a lixeira do Drive (recuperável por 30 dias). */
+    suspend fun trash(activity: Activity?, fileId: String) {
+        withAuth(activity) { http("PATCH", "$API/files/$fileId", JSONObject().put("trashed", true).toString().toByteArray()) }
+    }
+
     companion object {
         private const val API = "https://www.googleapis.com/drive/v3"
         private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
@@ -172,4 +198,8 @@ class MissionStore(context: Context) {
     fun list(): List<String> = dir.listFiles { f -> f.name.endsWith(".json") }?.sortedByDescending { it.lastModified() }?.map { it.readText() } ?: emptyList()
 
     fun delete(missionId: String) { File(dir, "$missionId.json").delete(); File(dir, "$missionId.drive").delete() }
+
+    /** Id da missão local ligada a um arquivo do Drive. */
+    fun missionIdForDrive(fileId: String): String? =
+        dir.listFiles { f -> f.name.endsWith(".drive") }?.firstOrNull { it.readText() == fileId }?.name?.removeSuffix(".drive")
 }

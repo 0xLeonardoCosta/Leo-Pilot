@@ -10,6 +10,7 @@ import com.leopilot.app.model.Mission
 import com.leopilot.app.model.MissionCursor
 import com.leopilot.app.model.Waypoint
 import com.leopilot.app.util.Alarm
+import dji.sdk.keyvalue.value.camera.PhotoFileFormat
 import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -401,8 +402,19 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         Drone.setHeightLimit(opts.heightLimit).onFailure { notify("Limite de altura não gravado: ${it.message}") }
         Drone.setDistanceLimit(opts.distanceLimit > 0, opts.distanceLimit.coerceIn(15, 8000)).onFailure { notify("Limite de distância não gravado: ${it.message}") }
         when (mission.settings.captureMode) {
-            "photo" -> Drone.setPhotoResolution(stage(from.stage).segments.firstOrNull()?.photo?.resolution ?: mission.settings.resolution)
-                .onFailure { notify("Não foi possível ajustar a resolução: ${it.message}") }
+            "photo" -> {
+                Drone.setPhotoResolution(stage(from.stage).segments.firstOrNull()?.photo?.resolution ?: mission.settings.resolution)
+                    .onFailure { notify("Não foi possível ajustar a resolução: ${it.message}") }
+                // missões só em JPEG: o DNG (25 MB por foto) enche o cartão e atrasa a câmera.
+                // O formato do piloto volta ao terminar a missão.
+                val fmt = Drone.photoFormat()
+                if (fmt != null && fmt != PhotoFileFormat.JPEG) {
+                    if (pilotPhotoFormat == null) pilotPhotoFormat = fmt
+                    Drone.setPhotoFormat(PhotoFileFormat.JPEG)
+                        .onSuccess { log("camera", "Fotos em JPEG durante a missão (antes: ${fmt.name})") }
+                        .onFailure { notify("Não foi possível pôr a câmera em JPEG: ${it.message}") }
+                }
+            }
             "video" -> Drone.setVideoMode()
         }
 
@@ -652,8 +664,18 @@ class MissionEngine(private val mission: Mission, private val progress: MissionP
         }
     }
 
+    /** Formato de foto que o piloto usava antes da missão (devolvido ao terminar). */
+    private var pilotPhotoFormat: PhotoFileFormat? = null
+
+    private suspend fun restorePhotoFormat() {
+        val f = pilotPhotoFormat ?: return
+        pilotPhotoFormat = null
+        Drone.setPhotoFormat(f)
+    }
+
     private suspend fun finish() {
         hover()
+        restorePhotoFormat()
         onLeg = false
         progress.resume = null; progress.point = null; progress.save()
         _s.update { it.copy(checkpoint = null) }

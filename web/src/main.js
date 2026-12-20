@@ -80,6 +80,11 @@ $('#search').addEventListener('input', renderList);
 
 function renderDriveBar() {
   const bar = $('#drive-bar');
+  if (drive.isNative) {
+    bar.innerHTML = '<span>☁ Google Drive do app</span><button id="btn-sync">Sincronizar</button>';
+    $('#btn-sync').onclick = syncDrive;
+    return;
+  }
   if (!cfg.clientId) { bar.innerHTML = '<span>Google Drive: configure o Client ID em ⚙ para sincronizar com o celular.</span>'; return; }
   bar.innerHTML = drive.isConnected()
     ? '<span>☁ Google Drive conectado</span><button id="btn-sync">Sincronizar</button>'
@@ -471,6 +476,7 @@ $('#menu').addEventListener('click', async (e) => {
   const act = e.target.dataset.act;
   if (!act || !current) return;
   const name = safeName(current.name);
+  const saved = (p) => { if (p?.then) p.then((r) => toast(`Salvo em Downloads: ${r?.name || ''}`, 'ok'), (err) => toast(err.message, 'error')); };
   const needPlan = () => { if (!plan || plan.error) { toast(plan?.error || 'Plano ainda não calculado.', 'error'); return false; } return true; };
   switch (act) {
     case 'rename': {
@@ -485,10 +491,10 @@ $('#menu').addEventListener('click', async (e) => {
       break;
     }
     case 'clear': if (confirm('Apagar o desenho desta missão?')) mapApi.clearGeometry(); break;
-    case 'exp-leo': if (needPlan()) download(`${name}.leopilot.json`, JSON.stringify(missionDocument(current, plan, grid)), 'application/json'); break;
-    case 'exp-kml': if (needPlan()) download(`${name}.kml`, kml(current, plan), 'application/vnd.google-earth.kml+xml'); break;
-    case 'exp-geojson': if (needPlan()) download(`${name}.geojson`, JSON.stringify(geojson(current, plan)), 'application/geo+json'); break;
-    case 'exp-utm': if (needPlan()) download(`${name}_${plan.crs.epsg || 'utm'}.csv`, utmCsv(plan), 'text/csv'); break;
+    case 'exp-leo': if (needPlan()) saved(download(`${name}.leopilot.json`, JSON.stringify(missionDocument(current, plan, grid)), 'application/json')); break;
+    case 'exp-kml': if (needPlan()) saved(download(`${name}.kml`, kml(current, plan), 'application/vnd.google-earth.kml+xml')); break;
+    case 'exp-geojson': if (needPlan()) saved(download(`${name}.geojson`, JSON.stringify(geojson(current, plan)), 'application/geo+json')); break;
+    case 'exp-utm': if (needPlan()) saved(download(`${name}_${plan.crs.epsg || 'utm'}.csv`, utmCsv(plan), 'text/csv')); break;
     case 'delete':
       if (!confirm(`Excluir "${current.name}"?`)) break;
       if (current.driveFileId && drive.isConnected()) { try { await drive.deleteMission(current.driveFileId); } catch (err) { toast(err.message, 'error'); } }
@@ -585,11 +591,35 @@ $('#btn-profile').onclick = () => {
 window.addEventListener('resize', () => { if (!$('#profile-wrap').classList.contains('collapsed')) drawProfile($('#profile'), plan, grid); });
 
 // Ganchos para testes automatizados
-window.__lp = { get plan() { return plan; }, get current() { return current; }, setGrid: (g) => { grid = g instanceof ElevationGrid ? g : ElevationGrid.fromJSON(g); }, recompute };
+window.__lp = {
+  get plan() { return plan; }, get current() { return current; },
+  setGrid: (g) => { grid = g instanceof ElevationGrid ? g : ElevationGrid.fromJSON(g); }, recompute,
+  // usados pelo app Android
+  back() {
+    if (!$('#dlg-new').open && !$('#dlg-settings').open && current) { closeMission(); return true; }
+    return false;
+  },
+  async flush() { clearTimeout(uploadTimer); if (current && dirty) await uploadCurrent(); },
+  async open(missionId) {
+    let m = missions.find((x) => x.id === missionId);
+    if (!m) { await syncDrive(); m = missions.find((x) => x.id === missionId); }
+    if (m) openMission(m); else toast('Missão não encontrada no Drive.', 'error');
+  },
+  newMission: () => openNewDialog(),
+  sync: () => syncDrive(),
+};
 
 renderList();
 
 // Reconecta ao Drive automaticamente no primeiro clique (o Google exige um gesto do usuário)
 if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
   document.addEventListener('pointerdown', () => { if (!drive.isConnected()) syncDrive(); }, { once: true });
+}
+
+// No app Android: o Drive já está autorizado (sincroniza ao abrir) e há um botão para voltar ao app
+if (drive.isNative) {
+  syncDrive();
+  const b = Object.assign(document.createElement('button'), { className: 'icon', title: 'Voltar ao app', textContent: '⌂' });
+  b.onclick = () => drive.native('exit');
+  document.querySelector('#view-list .panel-head').prepend(b);
 }

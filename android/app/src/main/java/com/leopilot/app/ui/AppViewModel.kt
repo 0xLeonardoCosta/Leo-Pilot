@@ -22,7 +22,7 @@ import org.json.JSONObject
 
 data class MissionItem(val mission: Mission, val driveFileId: String?)
 
-enum class Screen { HOME, PREFLIGHT, FLIGHT, SAFETY, TESTLAB }
+enum class Screen { HOME, PREFLIGHT, FLIGHT, SAFETY, TESTLAB, PLANNER }
 
 data class UiState(
     val screen: Screen = Screen.HOME,
@@ -187,7 +187,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (running != null && running in MissionEngine.ACTIVE && _ui.value.selected?.mission?.id != item.mission.id) {
             toast("Há uma missão em voo. Pause/termine antes de abrir outra."); return
         }
-        if (engine != null && _ui.value.selected?.mission?.id == item.mission.id) { _ui.update { it.copy(screen = Screen.PREFLIGHT) }; return }
+        val edited = item.mission.id in editedMissions
+        if (engine != null && _ui.value.selected?.mission?.id == item.mission.id && (!edited || running in MissionEngine.ACTIVE)) { _ui.update { it.copy(screen = Screen.PREFLIGHT) }; return }
+        editedMissions -= item.mission.id
         blackBox?.stop()
         engine?.destroy()
         progress = MissionProgress(item.mission.id, store.progressDir)
@@ -199,6 +201,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             bbJob = viewModelScope.launch { engine!!.state.collect { if (it.phase in MissionEngine.ACTIVE && !bb.recording) bb.start() } }
         }
         _ui.update { it.copy(selected = item, screen = Screen.PREFLIGHT) }
+    }
+
+    // ---------------------------------------------------------------- planejador dentro do app
+
+    /** Missões alteradas no planejador: na próxima abertura, o motor é recriado com o plano novo. */
+    private val editedMissions = mutableSetOf<String>()
+    /** Missão a abrir direto no planejador (null = lista). */
+    var plannerOpenId: String? = null
+        private set
+
+    fun openPlanner(missionId: String? = null) {
+        val phase = engine?.state?.value?.phase
+        if (phase != null && phase in MissionEngine.ACTIVE) { toast("Há uma missão em voo. Termine antes de planejar."); return }
+        plannerOpenId = missionId
+        _ui.update { it.copy(screen = Screen.PLANNER) }
+    }
+
+    /** Ao sair do planejador: recarrega a lista local e busca o que mudou no Drive. */
+    fun closePlanner() {
+        plannerOpenId = null
+        loadLocal()
+        _ui.update { it.copy(screen = Screen.HOME) }
+        if (drive.signedIn) sync(null)
+    }
+
+    suspend fun plannerList(activity: Activity?): String = drive.listMissionsJson(activity)
+
+    suspend fun plannerDownload(activity: Activity?, fileId: String): String {
+        val txt = drive.download(activity, fileId)
+        runCatching { Mission.parse(txt) }.getOrNull()?.let { m -> if (!sameRoute(m.id, txt)) markEdited(m.id); store.save(m.id, txt, fileId) }
+        return txt
+    }
+
+    /** Salva a missão no celular (vale sem internet) e no Drive. Retorna o id do arquivo no Drive. */
+    suspend fun plannerSave(activity: Activity?, docText: String, fileId: String?): String {
+        val doc = JSONObject(docText)
+        val id = doc.getString("id")
+        if (!sameRoute(id, docText)) markEdited(id)
+        val known = fileId ?: store.driveId(id)
+        store.save(id, docText, known)
+        loadLocal()
+        val newId = drive.saveMissionDoc(activity, doc, known)
+        store.save(id, docText, newId)
+        sp.edit().remove("mtime_$newId").apply()
+        return newId
+    }
+
+    suspend fun plannerDelete(activity: Activity?, fileId: String) {
+        drive.trash(activity, fileId)
+        store.missionIdForDrive(fileId)?.let { id ->
+            if (_ui.value.selected?.mission?.id == id) { blackBox?.stop(); engine?.destroy(); engine = null; _ui.update { it.copy(selected = null) } }
+            store.delete(id)
+        }
+        loadLocal()
+    }
+
+    /** A rota mudou em relação à cópia do celular? (renomear não conta) */
+    private fun sameRoute(id: String, newText: String): Boolean {
+        val old = store.list().firstOrNull { runCatching { JSONObject(it).optString("id") }.getOrNull() == id } ?: return true
+        fun route(t: String) = runCatching { JSONObject(t).optJSONObject("plan")?.optJSONArray("stages")?.toString() }.getOrNull()
+        return route(old) == route(newText)
+    }
+
+    /** Rota alterada: o checkpoint antigo não vale mais (o histórico e as fotos ficam). */
+    private fun markEdited(id: String) {
+        editedMissions += id
+        val pr = if (progress?.missionId == id) progress!! else MissionProgress(id, store.progressDir)
+        if (pr.resume != null || pr.point != null) { pr.resume = null; pr.point = null; pr.save() }
     }
 
     // ---------------------------------------------------------------- Simulador Claude

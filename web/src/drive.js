@@ -10,6 +10,29 @@ const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 
 let token = null, tokenExp = 0, tokenClient = null, folderId = null;
 
+// ---------- Dentro do app Android ----------
+// O app expõe window.LeoPilotNative e usa o login do Google que ele já tem (o login do Google
+// não funciona dentro de WebView). As chamadas são assíncronas: o app responde em __lpNativeCb.
+const N = typeof window !== 'undefined' ? window.LeoPilotNative : null;
+export const isNative = !!N;
+let seq = 0;
+const pending = new Map();
+if (N) {
+  window.__lpNativeCb = (id, ok, payload) => {
+    const p = pending.get(id);
+    if (!p) return;
+    pending.delete(id);
+    if (ok) p.resolve(payload ? JSON.parse(payload) : null); else p.reject(new Error(payload || 'Falha no app'));
+  };
+}
+export function native(method, ...args) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    N.call(id, method, JSON.stringify(args));
+  });
+}
+
 function loadGis() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -21,9 +44,10 @@ function loadGis() {
   });
 }
 
-export function isConnected() { return !!token && Date.now() < tokenExp; }
+export function isConnected() { return isNative || (!!token && Date.now() < tokenExp); }
 
 export async function connect(clientId, { silent = false } = {}) {
+  if (isNative) return;
   if (!clientId) throw new Error('Configure o OAuth Client ID em Configurações.');
   await loadGis();
   await new Promise((resolve, reject) => {
@@ -63,6 +87,7 @@ async function ensureFolder() {
 
 /** Lista as missões da pasta: [{ id, name, modifiedTime, appProperties }]. */
 export async function listMissions() {
+  if (isNative) return native('list');
   const fid = await ensureFolder();
   const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name contains '.leopilot.json'`);
   const r = await api(`${API}/files?q=${q}&fields=files(id,name,modifiedTime,appProperties)&orderBy=modifiedTime desc&pageSize=200`);
@@ -70,11 +95,13 @@ export async function listMissions() {
 }
 
 export async function downloadMission(fileId) {
+  if (isNative) return native('download', fileId);
   return api(`${API}/files/${fileId}?alt=media`);
 }
 
 /** Cria ou atualiza o arquivo da missão. Retorna o id do arquivo no Drive. */
 export async function saveMission(doc, existingFileId) {
+  if (isNative) return (await native('save', JSON.stringify(doc), existingFileId || null)).id;
   const fid = await ensureFolder();
   const meta = {
     name: `${doc.name || 'missao'}.leopilot.json`,
@@ -90,5 +117,6 @@ export async function saveMission(doc, existingFileId) {
 }
 
 export async function deleteMission(fileId) {
+  if (isNative) return native('delete', fileId);
   await api(`${API}/files/${fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
 }
