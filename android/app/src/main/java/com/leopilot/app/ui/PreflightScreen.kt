@@ -54,7 +54,7 @@ fun PreflightScreen(
             val blocked = prefs.blockPreflight && !(okConn && okGps && okBat)
             Check("Drone conectado", okConn)
             Check("GPS: ${tel.gpsSatellites} satélites (mínimo ${prefs.gpsMin})", okGps)
-            Check("Bateria ${tel.battery}% (mínimo para decolar ${prefs.takeoffBatteryMin}%)", okBat)
+            Check(if (tel.battery < 0) "Bateria: drone desligado (mínimo para decolar ${prefs.takeoffBatteryMin}%)" else "Bateria ${tel.battery}% (mínimo para decolar ${prefs.takeoffBatteryMin}%)", okBat)
             Check(if (inGrid == null) "Posição do drone desconhecida" else if (inGrid) "Decolagem dentro do terreno da missão" else "Decolagem FORA do terreno da missão", inGrid == true)
             Check("Dados de obstáculo ${if (tel.obstacle != null) "recebidos" else "não recebidos (sem parada por obstáculo)"}", tel.obstacle != null)
             if (tel.simulator) Text("⚠ Simulador ligado", color = Danger, fontWeight = FontWeight.Bold)
@@ -106,6 +106,8 @@ fun PreflightScreen(
         Box(Modifier.weight(1f).fillMaxHeight().aeroGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
             MissionMap(Modifier.fillMaxSize()) { h -> mapHandle = h; h.showMission(m, fit = true) }
             LaunchedEffect(tel.position, tel.home, mapHandle, es.checkpoint) { mapHandle?.update(tel.position, tel.yaw, tel.home, null, follow = false, checkpoint = progress?.point?.pos) }
+            // perfil do terreno × altura de voo (como no planejador)
+            TerrainProfilePanel(m, null, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
         }
     }
     }
