@@ -126,8 +126,8 @@ fun MissionMap(modifier: Modifier = Modifier, satellite: Boolean = true, onReady
             setTileSource(if (satellite) EsriImagery else EsriStreets)
             setMultiTouchControls(true)
             zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-            controller.setZoom(16.0)
-            controller.setCenter(GeoPoint(-1.3632, -48.3417))
+            controller.setZoom(4.0)
+            controller.setCenter(GeoPoint(-14.2, -52.0))
             isTilesScaledToDpi = true
         }
         // posição do celular, para o mapa já abrir onde você está

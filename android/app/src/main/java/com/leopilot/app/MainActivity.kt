@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
                         Screen.PLANNER -> vm.closePlanner()
                     }
                 }
+                var terms by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!vm.termsAccepted) }
+                if (terms) com.leopilot.app.ui.TermsDialog(onAccept = { vm.acceptTerms(); terms = false }, onExit = { finish() })
                 if (confirmExit) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { confirmExit = false },
                     title = { androidx.compose.material3.Text("Sair do Leo Pilot?") },
@@ -92,8 +94,9 @@ class MainActivity : ComponentActivity() {
                     dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmExit = false }) { androidx.compose.material3.Text("Ficar") } },
                 )
                 when (ui.screen) {
-                    Screen.HOME -> HomeScreen(ui, tel, prefs,
+                    Screen.HOME -> HomeScreen(ui, tel,
                         onConnectDrive = { connectDrive(silent = false) },
+                        onSignOut = { vm.signOut() },
                         onSync = { if (vm.drive.signedIn) vm.sync(this) else connectDrive(silent = false) },
                         onOpen = { vm.open(it) },
                         onSafety = { vm.go(Screen.SAFETY) },
@@ -116,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.PREFLIGHT -> ui.selected?.let { item ->
                         val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }
-                        PreflightScreen(item, tel, prefs, es, vm.progress, analysis,
+                        PreflightScreen(item, tel, prefs, es, vm.progress, analysis, vm.simulationPassed(tel.productType),
                             onBack = { vm.go(Screen.HOME) },
                             onStart = { cursor, fs ->
                                 vm.updatePrefs(prefs.copy(failsafe = fs.name))

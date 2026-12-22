@@ -3,7 +3,6 @@
 //
 // Fontes:
 //  - 'terrarium': AWS Terrain Tiles (aberto, sem chave). No Brasil é o SRTM 30 m.
-//  - 'google':    Google Maps Elevation (precisa de chave com a Maps JavaScript API ativa).
 // Altitudes são ortométricas (acima do nível médio do mar, geoide EGM96).
 
 const DEG = Math.PI / 180;
@@ -143,23 +142,4 @@ export async function terrariumGrid(bbox, { stepM = 15, zoom = 14, onProgress } 
     }
   }
   return new ElevationGrid({ ...shape, data, source: 'terrarium' });
-}
-
-// ---------- Fonte: Google Maps Elevation (via Maps JavaScript API) ----------
-
-export async function googleGrid(bbox, elevationService, { stepM = 30, onProgress } = {}) {
-  const shape = gridShape(bbox, stepM);
-  const locs = [];
-  for (let r = 0; r < shape.rows; r++) for (let c = 0; c < shape.cols; c++) {
-    locs.push({ lat: shape.south + r * shape.dLat, lng: shape.west + c * shape.dLon });
-  }
-  if (locs.length > 40000) throw new Error('Área grande demais para a elevação do Google (limite de 40 mil pontos). Use a fonte aberta.');
-  const data = new Float32Array(locs.length);
-  const BATCH = 512;
-  for (let i = 0; i < locs.length; i += BATCH) {
-    const { results } = await elevationService.getElevationForLocations({ locations: locs.slice(i, i + BATCH) });
-    results.forEach((r, k) => { data[i + k] = r.elevation; });
-    onProgress?.(Math.min(1, (i + BATCH) / locs.length));
-  }
-  return new ElevationGrid({ ...shape, data, source: 'google' });
 }

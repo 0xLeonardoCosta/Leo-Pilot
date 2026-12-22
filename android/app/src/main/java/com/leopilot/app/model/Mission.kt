@@ -53,6 +53,16 @@ data class MissionSettings(
     val batteryReservePct: Double,
 )
 
+/** Drone para o qual a missão foi planejada (câmera em mm). Missões antigas eram todas do Mini 3 Pro. */
+data class MissionDrone(
+    val name: String = "DJI Mini 3 Pro",
+    val products: List<String> = listOf("DJI_MINI_3_PRO"),
+    val validated: Boolean = true,
+    val sensorW: Double = 9.65,
+    val sensorH: Double = 7.24,
+    val focal: Double = 6.72,
+)
+
 data class Mission(
     val id: String,
     val name: String,
@@ -65,6 +75,7 @@ data class Mission(
     val maxGround: Double,
     val stages: List<Stage>,
     val terrain: ElevationGrid?,
+    val drone: MissionDrone,
     val crsName: String,
     val epsg: Int?,
     val stats: JSONObject,
@@ -143,6 +154,11 @@ data class Mission(
                 maxGround = safety.optDouble("maxGround", ref.optDouble("ground", 0.0)),
                 stages = stages,
                 terrain = j.optJSONObject("terrain")?.let { ElevationGrid.fromJson(it) },
+                drone = plan.optJSONObject("drone")?.let { d ->
+                    val p = d.getJSONArray("products")
+                    MissionDrone(d.getString("name"), (0 until p.length()).map { p.getString(it) }, d.optBoolean("validated", false),
+                        d.getDouble("sensorW"), d.getDouble("sensorH"), d.getDouble("focal"))
+                } ?: MissionDrone(),
                 crsName = crs.optString("name", ""),
                 epsg = if (crs.has("epsg") && !crs.isNull("epsg")) crs.getInt("epsg") else null,
                 stats = plan.optJSONObject("stats") ?: JSONObject(),

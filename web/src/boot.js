@@ -1,20 +1,13 @@
-// Entrada do site: tela de PIN antes de carregar o planejador.
-//
-// O PIN não fica no código: só um hash PBKDF2-SHA256 com sal. Como o site é estático e o
-// repositório é público, isso é uma trava de acesso ao planejador, não uma proteção forte.
-// Os dados de verdade (missões no Google Drive) continuam protegidos pelo login do Google.
+// Entrada do site: a pessoa entra com a conta Google (as missões vão para o Drive dela) ou
+// continua sem conta (as missões ficam só neste navegador). Não há servidor do Leo Pilot:
+// ninguém além da própria pessoa recebe os dados.
 import './style.css';
+import { GOOGLE_CLIENT_ID, APK_URL } from './config.js';
+import * as drive from './drive.js';
 
-const PIN = {"salt":"b2b5b2b45f7f21288ef5c14cd851a66f","iterations":600000,"hash":"8581e13b0457c3a571dd2e324920ff3fe9f009c90a36df70cd2fcb7e868fd48a"};
-const KEY = 'lp.pin';
-
-async function derive(pin) {
-  const enc = new TextEncoder();
-  const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
-  const salt = new Uint8Array(PIN.salt.match(/../g).map((h) => parseInt(h, 16)));
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PIN.iterations }, base, 256);
-  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+const ENTRY = 'lp.entry';
+localStorage.removeItem('lp.pin'); // versão antiga
+sessionStorage.removeItem('lp.pin');
 
 async function start() {
   document.getElementById('lock')?.remove();
@@ -22,36 +15,42 @@ async function start() {
   await import('./main.js');
 }
 
-function showLock() {
-  const el = document.createElement('div');
-  el.id = 'lock';
-  el.innerHTML = `
-    <form class="lock-box">
-      <img class="lock-logo" src="favicon.svg" alt="Leo Pilot" />
-      <h1>Leo Pilot</h1>
-      <p>Digite o PIN de acesso</p>
-      <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" autofocus />
-      <label class="lock-remember"><input id="remember" type="checkbox" checked /> Lembrar neste dispositivo</label>
-      <button class="primary" id="pin-ok">Entrar</button>
-      <div id="pin-msg"></div>
-    </form>`;
-  document.body.appendChild(el);
-  el.querySelector('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = el.querySelector('#pin-ok'), msg = el.querySelector('#pin-msg');
-    btn.disabled = true; msg.textContent = 'Verificando...';
-    const h = await derive(el.querySelector('#pin').value.trim());
-    if (h === PIN.hash) {
-      (el.querySelector('#remember').checked ? localStorage : sessionStorage).setItem(KEY, h);
-      start();
-    } else {
-      msg.textContent = 'PIN incorreto.';
-      el.querySelector('#pin').value = '';
-      setTimeout(() => { btn.disabled = false; }, 1500); // atrasa tentativas seguidas
-    }
-  });
+function clientId() {
+  // enquanto o ID do projeto não está em config.js, vale o que foi salvo neste navegador
+  return GOOGLE_CLIENT_ID || JSON.parse(localStorage.getItem('lp.config') || '{}').clientId || '';
 }
 
-// dentro do app Android o acesso já é do dono do celular: sem PIN
-if (window.LeoPilotNative || (localStorage.getItem(KEY) || sessionStorage.getItem(KEY)) === PIN.hash) start();
-else showLock();
+function showEntry() {
+  const el = document.createElement('div');
+  el.id = 'lock';
+  const canLogin = !!clientId();
+  el.innerHTML = `
+    <div class="lock-box">
+      <img class="lock-logo" src="favicon.svg" alt="" />
+      <h1>Leo Pilot</h1>
+      <p>Planeje voos de mapeamento com correção de altitude pelo terreno e voe pelo app Android.</p>
+      <button class="primary" id="in-google" ${canLogin ? '' : 'disabled'}>Entrar com Google</button>
+      <small>${canLogin ? 'Suas missões ficam no seu Google Drive. O Leo Pilot só enxerga os arquivos que ele mesmo cria.' : 'O login com Google será liberado em breve.'}</small>
+      <button class="secondary" id="in-local">Continuar sem conta</button>
+      <div id="entry-msg" role="alert"></div>
+      <nav><a href="${APK_URL}" target="_blank" rel="noopener">App Android</a> · <a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></nav>
+    </div>`;
+  document.body.appendChild(el);
+  // carrega o login antes do clique: o navegador só deixa abrir a janela logo após o toque
+  if (canLogin) drive.preload().catch(() => {});
+  el.querySelector('#in-google').onclick = async (e) => {
+    const btn = e.currentTarget, msg = el.querySelector('#entry-msg');
+    btn.disabled = true; msg.textContent = '';
+    try {
+      await drive.connect(clientId());
+      localStorage.setItem(ENTRY, 'google');
+      localStorage.setItem('lp.driveOn', '1');
+      await start();
+    } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+  };
+  el.querySelector('#in-local').onclick = () => { localStorage.setItem(ENTRY, 'local'); start(); };
+}
+
+// No app Android a conta já é a do app; quem já entrou antes vai direto ao planejador
+if (drive.isNative || localStorage.getItem(ENTRY)) start();
+else showEntry();

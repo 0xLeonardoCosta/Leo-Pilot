@@ -78,9 +78,16 @@ exportar. Diferenças:
 - Exportações (KML, GeoJSON, CSV UTM, .json) vão para **Downloads/LeoPilot**.
 - Se a rota de uma missão mudar, o checkpoint antigo dela é descartado (o histórico e as fotos ficam).
 - O planejador precisa de internet para o mapa e o terreno; sem rede, abre a última cópia guardada.
-- A chave do Google Maps é digitada uma vez em ⚙ dentro do planejador do app (sem ela, usa Esri/OSM).
 
 ## Formato das fotos
 
 Nas missões de foto o app põe a câmera em **JPEG** (o DNG tem ~25 MB por foto e enche o cartão).
 Ao terminar a missão, volta o formato que estava antes.
+
+## Outros drones
+
+`drone/DroneSupport.kt` confere se o drone ligado é o da missão e exige a Simulação de voo aprovada nos modelos ainda não testados. A câmera (sensor e focal) vem na missão, em `plan.drone`; os perfis ficam em `web/src/drones.js`.
+
+## Assinatura
+
+O APK distribuído é a versão *release*. O certificado privado fica nos segredos `KEYSTORE_BASE64` e `KEYSTORE_PASSWORD` do GitHub Actions.

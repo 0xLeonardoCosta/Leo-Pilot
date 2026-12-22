@@ -81,7 +81,7 @@ class ClaudeTestLab(private val filesDir: File, private val baseOptions: FlightO
     val engine = _engine.asStateFlow()
     private var eng: MissionEngine? = null
         set(v) { field = v; _engine.value = v }
-    private var home: LatLon = LatLon(-1.4684, -48.5060)
+    private var home: LatLon = LatLon(-2.5, -48.3) // área rural; na prática usa o local da missão aberta
     private val tel: Telemetry get() = Drone.telemetry.value
     private val es get() = eng!!.state.value
     private var criticalBroken = false

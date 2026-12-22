@@ -1,15 +1,21 @@
 # Leo Pilot
 
-Planejamento e execução de voos de mapeamento para o **DJI Mini 3 Pro** (controle RC-N1), sem depender de aplicativos de terceiros:
+Planejamento e execução de voos de mapeamento com drones DJI, grátis (beta):
 
-- **Planejador web** (`web/`), publicado no GitHub Pages: desenha a missão no mapa do Google, calcula a grade, o GSD, a velocidade e a altitude acompanhando o terreno, e sincroniza a missão com o Google Drive.
-- **App Android** (`android/`, em construção): baixa a missão do Drive, executa no drone com vídeo ao vivo, pausa, retomada, controle manual e registro do voo.
+- **[Planejador web](https://0xleonardocosta.github.io/Leo-Pilot/)** (`web/`): desenha a missão sobre a imagem de satélite, calcula a grade, o GSD, a velocidade e a altitude acompanhando o terreno.
+- **[App Android](https://github.com/0xLeonardoCosta/Leo-Pilot/releases/tag/app-latest)** (`android/`): executa a missão com vídeo ao vivo, pausa, checkpoint, controle manual e caixa-preta.
+
+Quem entra com o Google guarda os voos no próprio Google Drive. Não há servidor do Leo Pilot: ninguém mais recebe os dados ([privacidade](https://0xleonardocosta.github.io/Leo-Pilot/privacidade.html)).
+
+## Drones
+
+Os modelos com DJI Mobile SDK v5: Mini 3, **Mini 3 Pro**, Mini 4 Pro, Mavic 3 Enterprise, Matrice 4, Matrice 4D, Matrice 30, Matrice 300, 350 e 400. Só o Mini 3 Pro foi testado com o aparelho; nos outros, o app exige passar na Simulação de voo antes da primeira missão.
 
 ## Planejador web
 
 Tipos de voo: mapeamento de área, passagem cruzada (opção de dividir em 2 etapas), smart oblíquo (5 passadas), mapeamento linear (corredor) e waypoints livres.
 
-Configurações (as mesmas do Litchi Hub): modo de altitude (acima da decolagem / acima do solo), altitude, limite de mudança do terreno, GSD, modo de captura, resolução (12/48 MP), captura por tempo/distância/parada, velocidade, ação final, orientação, ponto de entrada, altura da superfície, sobreposições frontal e lateral, margem da grade, trajetória reta/curva, direção bloqueada/seguindo a rota, bateria e reserva.
+Configurações (as mesmas do Litchi Hub): modo de altitude (acima da decolagem / acima do solo), altitude, limite de mudança do terreno, GSD, modo de captura, resolução, captura por tempo/distância/parada, velocidade, ação final, orientação, ponto de entrada, altura da superfície, sobreposições frontal e lateral, margem da grade, trajetória reta/curva, direção bloqueada/seguindo a rota, bateria e reserva.
 
 Exporta: missão Leo Pilot (`.leopilot.json`, lida pelo app), KML, GeoJSON e CSV de waypoints em **SIRGAS 2000 / UTM** (zona detectada automaticamente, ex.: 22S = EPSG:31982).
 
@@ -27,6 +33,6 @@ npm test         # testes dos cálculos
 npm run build    # gera web/dist
 ```
 
-Configuração do Google (chave do mapa e login do Drive): [docs/configuracao-google.md](docs/configuracao-google.md).
+Configuração do Google (login do Drive): [docs/configuracao-google.md](docs/configuracao-google.md).
 
 Planejamento do app Android e limitações do Mini 3 Pro: [docs/app-android.md](docs/app-android.md).

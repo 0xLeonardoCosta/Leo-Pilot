@@ -39,7 +39,7 @@ fun DroneVideo(modifier: Modifier = Modifier) {
 
 /**
  * Realidade aumentada: projeta a rota planejada sobre o vídeo.
- * Câmera do Mini 3 Pro: sensor 9,65 × 7,24 mm, focal 6,72 mm (vídeo ao vivo em 4:3 no modo foto).
+ * Câmera: sensor e focal do drone da missão (vídeo ao vivo na proporção da foto).
  * Posição: GPS do drone; altitude = solo na decolagem + barômetro; orientação = rumo do drone + inclinação do gimbal.
  */
 @Composable
@@ -48,13 +48,14 @@ fun ArOverlay(mission: Mission, tel: Telemetry, takeoffGround: Double?, stage: I
         val pos = tel.position ?: return@Canvas
         val g0 = takeoffGround ?: mission.refGround
         val camAlt = g0 + tel.altitude
-        // área ocupada pela imagem 4:3 dentro da tela (CENTER_INSIDE)
-        val imgAspect = 4f / 3f
+        // área ocupada pela imagem dentro da tela (CENTER_INSIDE)
+        val cam = mission.drone
+        val imgAspect = (cam.sensorW / cam.sensorH).toFloat()
         val vw: Float; val vh: Float
         if (size.width / size.height > imgAspect) { vh = size.height; vw = vh * imgAspect } else { vw = size.width; vh = vw / imgAspect }
         val ox = (size.width - vw) / 2; val oy = (size.height - vh) / 2
-        val fx = vw / 2 / (9.65f / 2 / 6.72f)
-        val fy = vh / 2 / (7.24f / 2 / 6.72f)
+        val fx = vw / 2 / (cam.sensorW / 2 / cam.focal).toFloat()
+        val fy = vh / 2 / (cam.sensorH / 2 / cam.focal).toFloat()
         val psi = Math.toRadians(tel.yaw)
         val th = Math.toRadians(tel.gimbalPitch)
         // eixos da câmera em ENU (leste, norte, cima)

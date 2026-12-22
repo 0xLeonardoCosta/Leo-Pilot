@@ -16,6 +16,7 @@ import com.leopilot.app.model.Mission
 import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -112,6 +113,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .put("terrainCheck", p.terrainCheck).put("terrainMin", p.terrainMinClearance)
             .put("windMax", p.windMax).put("signalWarn", p.signalWarn)
         sp.edit().putString("safety", j.toString()).apply()
+    }
+
+    /** Este modelo de drone já passou inteiro na Simulação de voo neste celular? */
+    fun simulationPassed(product: String) = sp.getBoolean("sim_ok_$product", false)
+
+    val termsAccepted get() = sp.getBoolean("terms_v1", false)
+    fun acceptTerms() = sp.edit().putBoolean("terms_v1", true).apply()
+
+    /** Sai da conta: tira do celular as missões que já estão no Drive. As só locais ficam. */
+    fun signOut() = viewModelScope.launch {
+        val phase = engine?.state?.value?.phase
+        if (phase != null && phase in MissionEngine.ACTIVE) { toast("Há uma missão em voo. Termine antes de sair da conta."); return@launch }
+        blackBox?.stop(); engine?.destroy(); engine = null
+        drive.signOut()
+        _ui.value.missions.filter { it.driveFileId != null }.forEach { store.delete(it.mission.id) }
+        sp.edit().apply { sp.all.keys.filter { it.startsWith("mtime_") }.forEach { remove(it) }; putBoolean("driveOn", false) }.apply()
+        android.webkit.WebStorage.getInstance().deleteAllData() // cópia das missões no planejador
+        _ui.update { it.copy(selected = null, driveConnected = false, driveStatus = "Google Drive: não conectado") }
+        loadLocal()
     }
 
     val driveWasConnected get() = sp.getBoolean("driveOn", false)
@@ -280,7 +300,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startTestLab() {
         val at = _ui.value.selected?.mission?.refTakeoff ?: _ui.value.missions.firstOrNull()?.mission?.refTakeoff
+        val product = Drone.telemetry.value.productType
         lab.start(at)
+        // aprovação completa libera as missões neste modelo de drone (exigida nos experimentais)
+        viewModelScope.launch {
+            val r = lab.state.first { it.finished && !it.running }
+            if (!r.aborted && r.cases.isNotEmpty() && r.cases.all { it.status == com.leopilot.app.testlab.TStatus.PASS })
+                sp.edit().putBoolean("sim_ok_$product", true).apply()
+        }
     }
     fun stopTestLab() = lab.stop()
 

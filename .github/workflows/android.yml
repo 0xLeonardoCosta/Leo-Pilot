@@ -26,9 +26,20 @@ jobs:
         working-directory: android
         env:
           DJI_API_KEY: ${{ secrets.DJI_API_KEY }}
-        run: ./gradlew --no-daemon assembleDebug
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export KEYSTORE_FILE="$RUNNER_TEMP/leopilot-release.keystore"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -di > "$KEYSTORE_FILE"
+            export KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '[:space:]')"
+          else
+            echo "::warning::Sem KEYSTORE_BASE64: assinado com o certificado antigo (público)."
+          fi
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$KEYSTORE_FILE"
       - name: Renomear APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk LeoPilot.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk LeoPilot.apk
       - uses: actions/upload-artifact@v4
         with:
           name: LeoPilot-apk

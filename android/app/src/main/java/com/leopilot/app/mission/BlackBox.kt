@@ -171,7 +171,7 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
         val gaps = photos.zipWithNext { p, q -> Geo.distance(p.pos, q.pos) to (q.time - p.time) }
             .filter { it.second in 1..8000 } // mesma linha (sem curvas e pausas)
         val plannedSpacing = run.map { it.photoSpacing }.filter { !it.isNaN() }.average().nz()
-        val alongFootprint = 7.24 * mission.settings.altitude / 6.72
+        val alongFootprint = mission.drone.sensorH * mission.settings.altitude / mission.drone.focal
         val spacings = gaps.map { it.first }
         val ph = JSONObject()
             .put("tiradas", photos.size)

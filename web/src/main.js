@@ -1,19 +1,25 @@
-import { DRONES, DEFAULT_DRONE } from './drones.js';
+import { DRONES, DEFAULT_DRONE, droneFor, validResolution } from './drones.js';
 import { heightForGsd } from './camera.js';
 import { MISSION_TYPES, DEFAULT_SETTINGS, buildPlan } from './mission.js';
-import { ElevationGrid, bboxOf, terrariumGrid, googleGrid } from './terrain.js';
+import { ElevationGrid, bboxOf, terrariumGrid } from './terrain.js';
 import { createMap } from './map.js';
 import { drawProfile } from './profile.js';
 import { missionDocument, kml, geojson, utmCsv, download, safeName } from './export.js';
 import { parseGeoFile } from './import.js';
 import * as drive from './drive.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const LS_MISSIONS = 'lp.missions', LS_CFG = 'lp.config';
 
 // ---------- Estado ----------
-let missions = JSON.parse(localStorage.getItem(LS_MISSIONS) || '[]');
-let cfg = { googleKey: '', clientId: '', ...JSON.parse(localStorage.getItem(LS_CFG) || '{}') };
+// As missões ficam separadas por conta: quem entra neste navegador só vê (e só envia) as próprias.
+let owner = localStorage.getItem('lp.owner') || '';
+const missionsKey = () => (owner ? `${LS_MISSIONS}.${owner}` : LS_MISSIONS);
+const loadMissions = () => JSON.parse(localStorage.getItem(missionsKey()) || '[]');
+let missions = loadMissions();
+const cfg = { clientId: GOOGLE_CLIENT_ID || JSON.parse(localStorage.getItem(LS_CFG) || '{}').clientId || '' };
+if (localStorage.getItem(LS_CFG)?.includes('googleKey')) localStorage.setItem(LS_CFG, JSON.stringify({ clientId: cfg.clientId })); // a chave do Google Maps não é mais usada
 let current = null; // missão aberta
 let grid = null; // ElevationGrid da missão aberta
 let plan = null;
@@ -21,7 +27,33 @@ let dirty = false;
 let selectedWp = null;
 let showAdvanced = localStorage.getItem('lp.adv') === '1';
 
-const saveMissions = () => localStorage.setItem(LS_MISSIONS, JSON.stringify(missions));
+const saveMissions = () => localStorage.setItem(missionsKey(), JSON.stringify(missions));
+
+/** Conecta ao Drive e passa para as missões da conta; as criadas sem conta entram nela. */
+async function connectAccount() {
+  if (!drive.isConnected()) await drive.connect(cfg.clientId);
+  localStorage.setItem('lp.driveOn', '1');
+  const id = await drive.accountId();
+  if (!id || id === owner) return;
+  const orphan = owner ? [] : missions; // sem conta → conta: leva junto
+  if (owner && current) closeMission();
+  owner = id;
+  localStorage.setItem('lp.owner', id);
+  missions = loadMissions();
+  for (const m of orphan) if (!missions.some((x) => x.id === m.id)) missions.push(m);
+  saveMissions();
+  if (orphan.length) localStorage.removeItem(LS_MISSIONS);
+}
+
+function signOut() {
+  const pending = missions.filter((m) => m.driveSynced !== true).length;
+  if (!confirm(pending ? `${pending} voo(s) ainda não foram enviados ao Drive e serão perdidos neste navegador. Sair mesmo assim?` : 'Sair da conta neste navegador? Seus voos continuam no seu Google Drive.')) return;
+  localStorage.removeItem(missionsKey());
+  for (const k of ['lp.owner', 'lp.entry', 'lp.driveOn']) localStorage.removeItem(k);
+  dirty = false; current = null;
+  drive.disconnect();
+  location.reload();
+}
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 // ---------- Mapa ----------
@@ -32,7 +64,6 @@ const mapApi = createMap($('#map'), {
   },
   onStatus: (msg, kind) => toast(msg, kind),
 });
-mapApi.setBase(cfg.googleKey);
 
 // ---------- Utilidades de UI ----------
 function toast(msg, kind = 'info', ms = 4000) {
@@ -85,10 +116,14 @@ function renderDriveBar() {
     $('#btn-sync').onclick = syncDrive;
     return;
   }
-  if (!cfg.clientId) { bar.innerHTML = '<span>Google Drive: configure o Client ID em ⚙ para sincronizar com o celular.</span>'; return; }
+  if (!cfg.clientId) { bar.innerHTML = '<span>Sem conta: os voos ficam só neste navegador.</span>'; return; }
   bar.innerHTML = drive.isConnected()
     ? '<span>☁ Google Drive conectado</span><button id="btn-sync">Sincronizar</button>'
-    : '<span>☁ Google Drive desconectado</span><button id="btn-sync">Conectar</button>';
+    : `<span>${owner ? '☁ Google Drive desconectado' : 'Sem conta'}</span><button id="btn-sync">${owner ? 'Conectar' : 'Entrar com Google'}</button>`;
+  if (owner) {
+    bar.insertAdjacentHTML('beforeend', '<button id="btn-signout">Sair</button>');
+    $('#btn-signout').onclick = signOut;
+  }
   $('#btn-sync').onclick = syncDrive;
 }
 
@@ -144,10 +179,6 @@ function closeMission() {
   $('#hint').textContent = '';
   renderList();
 
-// Reconecta ao Drive automaticamente no primeiro clique (o Google exige um gesto do usuário)
-if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
-  document.addEventListener('pointerdown', () => { if (!drive.isConnected()) syncDrive(); }, { once: true });
-}
   drawProfile($('#profile'), null, null);
 }
 $('#btn-back').onclick = closeMission;
@@ -169,18 +200,13 @@ async function ensureTerrain() {
   const s = { ...DEFAULT_SETTINGS, ...current.settings };
   // oblíquo e margem expandem a área: inclui folga
   const need = bboxOf(pts, 300 + (current.type === 'oblique' ? s.altitude * 1.5 : 0) + (s.gridMargin || 0));
-  if (grid && grid.source === s.terrainSource && grid.contains(need.south, need.west) && grid.contains(need.north, need.east)) return grid;
+  if (grid && grid.contains(need.south, need.west) && grid.contains(need.north, need.east)) return grid;
   const box = bboxOf(pts, 1500 + (current.type === 'oblique' ? s.altitude * 1.5 : 0));
   const areaKm2 = ((box.north - box.south) * 111.32) * ((box.east - box.west) * 111.32);
-  const key = JSON.stringify([box, s.terrainSource]);
+  const key = JSON.stringify(box);
   if (terrainJob?.key === key) return terrainJob.promise;
   $('#save-state').textContent = 'Baixando terreno...';
   const promise = (async () => {
-    if (s.terrainSource === 'google') {
-      if (!cfg.googleKey) throw new Error('Terreno do Google precisa da chave da API (⚙).');
-      const svc = await googleElevation();
-      return googleGrid(box, svc, { stepM: Math.max(30, Math.sqrt(areaKm2 * 1e6 / 30000)) });
-    }
     return terrariumGrid(box, { stepM: Math.max(15, Math.sqrt(areaKm2 * 1e6 / 200000)) });
   })();
   terrainJob = { key, promise };
@@ -193,18 +219,6 @@ async function ensureTerrain() {
     $('#save-state').textContent = 'Terreno indisponível (usando 0 m)';
     return null;
   } finally { terrainJob = null; }
-}
-
-let mapsJsPromise = null;
-function googleElevation() {
-  mapsJsPromise ||= new Promise((resolve, reject) => {
-    window.__lpMapsReady = resolve;
-    const s = document.createElement('script');
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(cfg.googleKey)}&v=weekly&loading=async&callback=__lpMapsReady`;
-    s.onerror = () => reject(new Error('Falha ao carregar a Maps JavaScript API.'));
-    document.head.appendChild(s);
-  }).then(async () => { const { ElevationService } = await google.maps.importLibrary('elevation'); return new ElevationService(); });
-  return mapsJsPromise;
 }
 
 // ---------- Recalcular ----------
@@ -237,6 +251,8 @@ async function uploadCurrent() {
     return;
   }
   const m = current, p = plan, g = grid;
+  // sem o relevo, a altura acima do solo sairia errada: não manda para o celular
+  if (!g && p.settings.altitudeMode === 'agl') { $('#save-state').textContent = 'Sem o terreno: não enviado ao celular'; return; }
   try {
     $('#save-state').textContent = 'Enviando ao Drive...';
     m.driveFileId = await drive.saveMission(missionDocument(m, p, g), m.driveFileId);
@@ -261,10 +277,11 @@ function renderStats() {
   const w = [];
   if (plan?.error) w.push(['info', plan.error]);
   else if (plan) {
-    const s = plan.settings, drone = DRONES[s.droneModel];
+    const s = plan.settings, drone = droneFor(s.droneModel);
     if (s.speed && s.speed > plan.capture.maxSpeed + 1e-6 && s.captureMode === 'photo') w.push(['warn', `Velocidade acima do máximo para as fotos (${plan.capture.maxSpeed} m/s): a sobreposição frontal vai cair.`]);
     if (plan.safety.limitExceeded) w.push(['error', `Altura acima de ${drone.maxAltitude} m do solo em algum ponto (limite legal).`]);
     if (plan.stats.batteries > 1) w.push(['info', `Missão maior que uma bateria: o app pausa e salva o ponto para você trocar a bateria e retomar (estimativa: ${plan.stats.batteries} baterias).`]);
+    if (!drone.validated) w.push(['info', `${drone.name}: compatível pelo SDK, ainda não testado com o aparelho. O app pede a Simulação de voo antes da primeira missão.`]);
     if (!grid) w.push(['warn', 'Sem modelo de terreno: altitudes calculadas como terreno plano.']);
     if (s.altitudeMode === 'agl' && grid?.source === 'terrarium') w.push(['info', 'Terreno: SRTM 30 m (AWS Terrain Tiles). Em mata fechada o modelo fica entre o chão e a copa — confira o perfil.']);
   }
@@ -301,7 +318,7 @@ function renderForm() {
   if (!current) return;
   const s = S(), t = current.type, cap = plan?.capture;
   const grid_ = t === 'area' || t === 'crosshatch' || t === 'oblique';
-  const drone = DRONES[s.droneModel];
+  const drone = droneFor(s.droneModel);
   let h = '';
   h += select('droneModel', 'Modelo do drone', Object.values(DRONES).map((d) => [d.id, d.name]));
   h += seg('altitudeMode', 'Modo de altitude', [['takeoff', 'Acima do ponto de decolagem'], ['agl', 'Acima do solo']], 'Acima do solo: a altitude acompanha o relevo usando o modelo de terreno. No campo, o app recalcula tudo a partir do ponto real de decolagem.');
@@ -310,7 +327,7 @@ function renderForm() {
   if (t !== 'waypoint') h += stepper('gsd', 'GSD', [-1, -0.1, 0.1, 1], { unit: 'cm/pixel', decimals: 2, value: cap?.gsd, help: 'Tamanho do pixel no solo. Alterar o GSD muda a altitude.' });
   h += seg('captureMode', 'Modo de captura', [['photo', 'Foto'], ['video', 'Vídeo'], ['manual', 'Manual']]);
   if (s.captureMode === 'photo') {
-    h += seg('resolution', 'Resolução da foto', [['12MP', '12 MP'], ['48MP', '48 MP', t === 'oblique']], t === 'oblique' ? 'No smart oblíquo só 12 MP.' : '48 MP exige intervalo maior entre fotos (voo mais lento).');
+    h += seg('resolution', 'Resolução da foto', Object.keys(drone.resolutions).map((r, i) => [r, r.replace('MP', ' MP'), t === 'oblique' && i > 0]), t === 'oblique' ? 'No smart oblíquo só a resolução padrão.' : 'Resolução maior exige mais tempo entre as fotos (voo mais lento).');
     if (t !== 'waypoint') h += select('photoTrigger', 'Modo de captura de fotos', [['auto', 'Automático (por tempo)'], ['distance', 'Por distância'], ['stop', 'Parar e fotografar']], 'Parar e fotografar dá fotos mais nítidas, mas o voo fica bem mais lento.');
   }
   h += stepper('speed', `Velocidade${cap ? ` <small>(máx. ${cap.maxSpeed})</small>` : ''}`, [-1, -0.1, 0.1, 1], { unit: 'm/s', decimals: 1, value: cap?.speed });
@@ -338,7 +355,6 @@ function renderForm() {
     if (t !== 'oblique') h += select('headingMode', 'Modo de direção', [['locked', 'Bloqueado'], ['follow', 'Seguir rota']], 'Bloqueado: o drone mantém o mesmo rumo em todas as linhas (melhor para fotogrametria).');
     h += select('battery', 'Bateria', Object.entries(drone.batteries).map(([k, b]) => [k, b.name]));
     h += stepper('batteryReservePct', 'Reserva de bateria', [-10, -1, 1, 10], { unit: '%', help: 'Parte da bateria que não entra no planejamento (vento, retorno, imprevistos).' });
-    h += select('terrainSource', 'Modelo de terreno', [['terrarium', 'Aberto — SRTM 30 m (AWS)'], ['google', 'Google Elevation (chave)']]);
   }
   if (plan && !plan.error) {
     const c = plan.capture;
@@ -376,7 +392,7 @@ function waypointEditor() {
 
 function setSetting(key, val) {
   const s = current.settings;
-  const drone = DRONES[S().droneModel];
+  const drone = droneFor(S().droneModel);
   if (key === 'gsd') {
     const cur = S();
     s.altitude = Math.round((heightForGsd(drone, cur.resolution, Math.max(0.1, val)) + (cur.surfaceHeight || 0)) * 10) / 10;
@@ -393,7 +409,12 @@ function setSetting(key, val) {
     if (lim && typeof val === 'number') val = Math.max(lim[0], Math.min(lim[1], val));
     s[key] = val;
     if (key === 'resolution' || key === 'altitude' || key === 'frontOverlap' || key === 'surfaceHeight') { /* velocidade automática recalcula */ }
-    if (current.type === 'oblique' && key === 'resolution') s.resolution = '12MP';
+    if (current.type === 'oblique' && key === 'resolution') s.resolution = Object.keys(droneFor(s.droneModel).resolutions)[0];
+    if (key === 'droneModel') {
+      const d = droneFor(val);
+      s.resolution = validResolution(d, S().resolution);
+      if (!d.batteries[S().battery]) s.battery = 'standard';
+    }
   }
   markDirty();
   schedule();
@@ -507,14 +528,13 @@ $('#menu').addEventListener('click', async (e) => {
 $('#btn-save').onclick = async () => {
   if (!current) return;
   saveMissions();
-  if (!drive.isConnected() && cfg.clientId) { try { await drive.connect(cfg.clientId); localStorage.setItem('lp.driveOn', '1'); renderDriveBar(); } catch (e) { return toast(e.message, 'error'); } }
+  if (!drive.isConnected() && cfg.clientId) { try { await connectAccount(); renderDriveBar(); } catch (e) { return toast(e.message, 'error'); } }
   await uploadCurrent();
 };
 
 async function syncDrive() {
   try {
-    if (!drive.isConnected()) await drive.connect(cfg.clientId);
-    localStorage.setItem('lp.driveOn', '1');
+    await connectAccount();
     renderDriveBar();
     toast('Sincronizando...');
     const remote = await drive.listMissions();
@@ -533,20 +553,11 @@ async function syncDrive() {
     for (const m of missions.filter((x) => !x.driveSynced)) {
       const gr = await terrainFor(m);
       const p = buildPlan(m, gr);
-      if (p.error) continue;
+      if (p.error || (!gr && p.settings.altitudeMode === 'agl')) continue;
       m.driveFileId = await drive.saveMission(missionDocument(m, p, gr), m.driveFileId);
       m.driveSynced = true; up++;
     }
     saveMissions(); renderList();
-    // guarda a chave do mapa no Drive para o planejador do app usar
-    if (!drive.isNative && cfg.googleKey && localStorage.getItem('lp.cfgSaved') !== cfg.googleKey) {
-      drive.saveConfig({ googleKey: cfg.googleKey }).then(() => localStorage.setItem('lp.cfgSaved', cfg.googleKey)).catch((e) => console.warn(e));
-    }
-
-// Reconecta ao Drive automaticamente no primeiro clique (o Google exige um gesto do usuário)
-if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
-  document.addEventListener('pointerdown', () => { if (!drive.isConnected()) syncDrive(); }, { once: true });
-}
     toast(`Drive sincronizado: ${down} baixada(s), ${up} enviada(s).`, 'ok');
   } catch (e) { toast(e.message, 'error', 8000); renderDriveBar(); }
 }
@@ -556,20 +567,6 @@ async function terrainFor(m) {
   current = m; grid = null;
   try { return await ensureTerrain(); } finally { [current, grid] = prev; }
 }
-
-// ---------- Configurações ----------
-$('#btn-settings').onclick = () => { $('#cfg-key').value = cfg.googleKey; $('#cfg-client').value = cfg.clientId; $('#dlg-settings').showModal(); };
-$('#dlg-settings').addEventListener('close', () => {
-  if ($('#dlg-settings').returnValue !== 'ok') return;
-  const keyChanged = cfg.googleKey !== $('#cfg-key').value.trim();
-  cfg = { googleKey: $('#cfg-key').value.trim(), clientId: $('#cfg-client').value.trim() };
-  localStorage.setItem(LS_CFG, JSON.stringify(cfg));
-  if (keyChanged) mapApi.setBase(cfg.googleKey);
-  if (keyChanged && cfg.googleKey && drive.isConnected() && !drive.isNative) {
-    drive.saveConfig({ googleKey: cfg.googleKey }).then(() => localStorage.setItem('lp.cfgSaved', cfg.googleKey)).catch((e) => console.warn(e));
-  }
-  renderDriveBar();
-});
 
 // ---------- Ferramentas do mapa ----------
 $('#goto').addEventListener('submit', async (e) => {
@@ -603,7 +600,7 @@ window.__lp = {
   setGrid: (g) => { grid = g instanceof ElevationGrid ? g : ElevationGrid.fromJSON(g); }, recompute,
   // usados pelo app Android
   back() {
-    if (!$('#dlg-new').open && !$('#dlg-settings').open && current) { closeMission(); return true; }
+    if (!$('#dlg-new').open && current) { closeMission(); return true; }
     return false;
   },
   async flush() { clearTimeout(uploadTimer); if (current && dirty) await uploadCurrent(); },
@@ -618,8 +615,12 @@ window.__lp = {
 
 renderList();
 
+// Quem acabou de entrar já está conectado: sincroniza agora.
+if (!drive.isNative && drive.isConnected()) syncDrive();
+
 // Reconecta ao Drive automaticamente no primeiro clique (o Google exige um gesto do usuário)
-if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
+if (!drive.isNative && !drive.isConnected() && cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
+  drive.preload().catch(() => {});
   document.addEventListener('pointerdown', () => { if (!drive.isConnected()) syncDrive(); }, { once: true });
 }
 
@@ -627,10 +628,6 @@ if (cfg.clientId && localStorage.getItem('lp.driveOn') === '1') {
 if (drive.isNative) {
   document.body.classList.add('in-app');
   syncDrive();
-  // chave do Google Maps guardada pelo site no Drive
-  if (!cfg.googleKey) drive.loadConfig().then((c) => {
-    if (c?.googleKey) { cfg.googleKey = c.googleKey; localStorage.setItem(LS_CFG, JSON.stringify(cfg)); mapApi.setBase(cfg.googleKey); toast('Mapa do Google ativado', 'ok'); }
-  }).catch(() => {});
   const b = Object.assign(document.createElement('button'), { className: 'icon', title: 'Voltar ao app', textContent: '⌂' });
   b.onclick = () => drive.native('exit');
   document.querySelector('#view-list .panel-head').prepend(b);

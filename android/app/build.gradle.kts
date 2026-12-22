@@ -29,23 +29,27 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    // Assinatura: certificado privado, guardado só nos segredos do GitHub (KEYSTORE_BASE64 e
+    // KEYSTORE_PASSWORD). Sem eles vale o certificado antigo, que é público e será aposentado.
+    val privateKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        // Chave de assinatura estável (o SHA-1 dela é cadastrado no Google Cloud para o login do Drive).
         create("leo") {
-            storeFile = file("leopilot.keystore")
-            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "leopilot"
+            storeFile = if (privateKeystore != null) file(privateKeystore) else file("leopilot.keystore")
+            storePassword = if (privateKeystore != null) System.getenv("KEYSTORE_PASSWORD") else "leopilot"
             keyAlias = "leopilot"
-            keyPassword = System.getenv("KEYSTORE_PASSWORD") ?: "leopilot"
+            keyPassword = storePassword
         }
     }
 
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("leo") }
+        // versão distribuída: não depurável (os dados internos não abrem pelo USB)
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("leo")
         }
     }
+    lint { checkReleaseBuilds = false }
 
     buildFeatures {
         compose = true
@@ -93,6 +97,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Ponte segura do planejador (WebMessageListener)
+    implementation("androidx.webkit:webkit:1.12.1")
 
     // Mapa com cache offline
     implementation("org.osmdroid:osmdroid-android:6.1.20")

@@ -24,7 +24,7 @@ import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 
 @Composable
 fun PreflightScreen(
-    item: MissionItem, tel: Telemetry, prefs: PilotPrefs, es: EngineState, progress: MissionProgress?, analysis: Pair<String, List<String>>?,
+    item: MissionItem, tel: Telemetry, prefs: PilotPrefs, es: EngineState, progress: MissionProgress?, analysis: Pair<String, List<String>>?, simulationPassed: Boolean,
     onBack: () -> Unit, onStart: (MissionCursor, FailsafeAction) -> Unit, onReset: () -> Unit,
     onOfflineMap: (MapHandle) -> Unit, onReport: () -> Unit, onFlightView: () -> Unit,
 ) {
@@ -51,8 +51,12 @@ fun PreflightScreen(
             val okConn = tel.connected
             val okGps = tel.gpsSatellites >= prefs.gpsMin || tel.simulator
             val okBat = tel.battery >= prefs.takeoffBatteryMin
-            val blocked = prefs.blockPreflight && !(okConn && okGps && okBat)
+            val model = com.leopilot.app.drone.DroneSupport.matches(tel.productType, m.drone.products, m.drone.name)
+            val sim = com.leopilot.app.drone.DroneSupport.simulation(tel.productType, m.drone.validated, simulationPassed)
+            val blocked = prefs.blockPreflight && !(okConn && okGps && okBat) || !model.ok || sim?.ok == false
             Check("Drone conectado", okConn)
+            Check(model.text, model.ok)
+            sim?.let { Check(it.text, it.ok) }
             Check("GPS: ${tel.gpsSatellites} satélites (mínimo ${prefs.gpsMin})", okGps)
             Check(if (tel.battery < 0) "Bateria: drone desligado (mínimo para decolar ${prefs.takeoffBatteryMin}%)" else "Bateria ${tel.battery}% (mínimo para decolar ${prefs.takeoffBatteryMin}%)", okBat)
             Check(if (inGrid == null) "Posição do drone desconhecida" else if (inGrid) "Decolagem dentro do terreno da missão" else "Decolagem FORA do terreno da missão", inGrid == true)
@@ -75,7 +79,7 @@ fun PreflightScreen(
                 }
                 Text(m.stages[stageChoice].segments.joinToString { it.name }, fontSize = 12.sp, color = Color.Gray)
             }
-            if (blocked) Text("Início bloqueado pelo checklist (Central de Segurança → \"Bloquear o início\").", fontSize = 12.sp, color = Danger)
+            if (blocked) Text("Início bloqueado: resolva os itens com ⚠ do checklist.", fontSize = 12.sp, color = Danger)
             AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember, enabled = !blocked) { askFailsafe = MissionCursor(stageChoice, 0, 0) }
             AeroButton("Tela de voo (vídeo e controle)", Modifier.fillMaxWidth()) { onFlightView() }
             AeroButton("Baixar mapa offline da área", Modifier.fillMaxWidth(), color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3)) { mapHandle?.let(onOfflineMap) }

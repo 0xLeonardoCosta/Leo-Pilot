@@ -1,4 +1,4 @@
-// Mapa (Leaflet) com imagem do Google (Map Tiles API oficial) ou Esri/OSM sem chave,
+// Mapa (Leaflet) com imagem de satélite (Esri) ou mapa de ruas (OpenStreetMap),
 // edição da geometria da missão e desenho da rota planejada.
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -7,62 +7,8 @@ const STAGE_COLORS = ['#ffe600', '#00e5ff', '#ff6bd6', '#7cff6b', '#ff9f43', '#b
 
 // ---------- Camadas base ----------
 
-async function googleSession(key, mapType, layerTypes) {
-  const cacheKey = `lp.gsession.${mapType}.${(layerTypes || []).join('+')}.${key.slice(-6)}`;
-  const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
-  if (cached && cached.expiry * 1000 > Date.now() + 3600e3) return cached.session;
-  const res = await fetch(`https://tile.googleapis.com/v1/createSession?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mapType, language: 'pt-BR', region: 'BR', ...(layerTypes ? { layerTypes } : {}) }),
-  });
-  if (!res.ok) throw new Error(`Google Map Tiles: HTTP ${res.status}. Verifique se a "Map Tiles API" está ativa para a chave.`);
-  const j = await res.json();
-  localStorage.setItem(cacheKey, JSON.stringify({ session: j.session, expiry: Number(j.expiry) }));
-  return j.session;
-}
-
-function googleLayer(key, session) {
-  const layer = L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${session}&key=${encodeURIComponent(key)}`, {
-    maxZoom: 22, maxNativeZoom: 21, attribution: 'Google',
-  });
-  // Atribuição dinâmica exigida pelo Google
-  layer.on('add', () => {
-    const map = layer._map;
-    const update = async () => {
-      const b = map.getBounds();
-      try {
-        const r = await fetch(`https://tile.googleapis.com/tile/v1/viewport?session=${session}&key=${encodeURIComponent(key)}&zoom=${Math.round(map.getZoom())}&north=${b.getNorth()}&south=${b.getSouth()}&east=${b.getEast()}&west=${b.getWest()}`);
-        if (r.ok) {
-          const j = await r.json();
-          map.attributionControl.removeAttribution(layer._lpAttr || '');
-          layer._lpAttr = `<b>Google</b> ${j.copyright || ''}`;
-          map.attributionControl.addAttribution(layer._lpAttr);
-        }
-      } catch { /* sem rede */ }
-    };
-    layer._lpUpdate = update;
-    map.on('moveend', update);
-    update();
-  });
-  layer.on('remove', () => {
-    const map = layer._map;
-    if (map) { map.off('moveend', layer._lpUpdate); map.attributionControl.removeAttribution(layer._lpAttr || ''); }
-  });
-  return layer;
-}
-
-export async function baseLayers(googleKey) {
+function baseLayers() {
   const layers = {};
-  if (googleKey) {
-    try {
-      layers['Google Satélite'] = googleLayer(googleKey, await googleSession(googleKey, 'satellite', ['layerRoadmap']));
-      layers['Google Satélite (sem rótulos)'] = googleLayer(googleKey, await googleSession(googleKey, 'satellite'));
-      layers['Google Mapa'] = googleLayer(googleKey, await googleSession(googleKey, 'roadmap'));
-    } catch (e) {
-      console.warn(e);
-      layers._error = e.message;
-    }
-  }
   layers['Esri Satélite'] = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
     maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagens © Esri, Maxar, Earthstar Geographics',
   });
@@ -77,27 +23,19 @@ export async function baseLayers(googleKey) {
 const vertexIcon = (cls, html = '') => L.divIcon({ className: `lp-vertex ${cls}`, html, iconSize: [16, 16], iconAnchor: [8, 8] });
 
 export function createMap(el, { onGeometry, onStatus }) {
-  const map = L.map(el, { zoomControl: false, attributionControl: true }).setView([-1.3632, -48.3417], 14);
+  const map = L.map(el, { zoomControl: false, attributionControl: true }).setView([-14.2, -52], 4);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
-  let baseCtl = null;
 
   const editLayer = L.layerGroup().addTo(map);
   const planLayer = L.layerGroup().addTo(map);
   let mission = null;
   let editing = true;
 
-  async function setBase(googleKey) {
-    const layers = await baseLayers(googleKey);
-    const err = layers._error; delete layers._error;
-    if (baseCtl) { baseCtl.remove(); map.eachLayer((l) => { if (l instanceof L.TileLayer) map.removeLayer(l); }); }
-    const pref = localStorage.getItem('lp.base');
-    const first = layers[pref] || layers['Google Satélite'] || layers['Esri Satélite'];
-    first.addTo(map);
-    baseCtl = L.control.layers(layers, {}, { position: 'topright' }).addTo(map);
-    map.on('baselayerchange', (e) => localStorage.setItem('lp.base', e.name));
-    if (err) onStatus?.(err, 'error');
-  }
+  const layers = baseLayers();
+  (layers[localStorage.getItem('lp.base')] || layers['Esri Satélite']).addTo(map);
+  L.control.layers(layers, {}, { position: 'topright' }).addTo(map);
+  map.on('baselayerchange', (e) => localStorage.setItem('lp.base', e.name));
 
   const geomKind = () => (mission?.type === 'linear' ? 'polyline' : mission?.type === 'waypoint' ? 'waypoints' : 'polygon');
 
@@ -188,7 +126,6 @@ export function createMap(el, { onGeometry, onStatus }) {
 
   return {
     map,
-    setBase,
     setMission(m) { mission = m; drawEdit(); },
     setEditing(v) { editing = v; drawEdit(); },
     drawPlan,

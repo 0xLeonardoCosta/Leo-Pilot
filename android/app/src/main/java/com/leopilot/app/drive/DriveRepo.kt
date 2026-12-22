@@ -57,6 +57,14 @@ class DriveRepo(private val context: Context) {
         return token != null
     }
 
+    /** Sai da conta neste aparelho: o próximo login volta a perguntar qual conta usar. */
+    suspend fun signOut() {
+        val old = token
+        token = null; folderId = null
+        if (old != null) withContext(Dispatchers.IO) { runCatching { com.google.android.gms.auth.GoogleAuthUtil.clearToken(context, old) } }
+        suspendCancellableCoroutine<Unit> { c -> Identity.getSignInClient(context).signOut().addOnCompleteListener { c.resume(Unit) } }
+    }
+
     private fun setToken(t: String?) { token = t; tokenAt = System.currentTimeMillis() }
 
     /** Executa `block`; se o Drive responder 401 (login vencido), descarta o token, renova e tenta de novo. */
@@ -170,13 +178,6 @@ class DriveRepo(private val context: Context) {
         val body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$boundary\r\nContent-Type: application/json\r\n\r\n$doc\r\n--$boundary--"
         val url = if (existingId != null) "$UPLOAD/files/$existingId?uploadType=multipart" else "$UPLOAD/files?uploadType=multipart"
         JSONObject(http(if (existingId != null) "PATCH" else "POST", url, body.toByteArray(), "multipart/related; boundary=$boundary")).getString("id")
-    }
-
-    /** Conteúdo de um arquivo da pasta pelo nome (null se não existir). */
-    suspend fun readFile(activity: Activity?, name: String): String? = withAuth(activity) {
-        val f = folder()
-        val a = JSONObject(http("GET", "$API/files?q=${q("'$f' in parents and trashed=false and name='${name.replace("'", "\\'")}'")}&fields=files(id)")).getJSONArray("files")
-        if (a.length() == 0) null else http("GET", "$API/files/${a.getJSONObject(0).getString("id")}?alt=media")
     }
 
     /** Manda para a lixeira do Drive (recuperável por 30 dias). */

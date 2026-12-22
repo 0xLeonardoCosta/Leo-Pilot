@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Leo Pilot — Planejador de voo</title>
+  <meta name="description" content="Planejador grátis de voos de mapeamento com drone: área, corredor, passagem cruzada e oblíquo, com altitude corrigida pelo terreno e sincronização pelo seu Google Drive." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <meta name="theme-color" content="#0B2240" />
@@ -15,7 +16,6 @@
       <section id="view-list" class="view">
         <header class="panel-head">
           <h1><img src="favicon.svg" alt="" class="brand-mark" /> Meus voos</h1>
-          <button id="btn-settings" class="icon" title="Configurações">⚙</button>
         </header>
         <div class="list-tools">
           <input id="search" type="search" placeholder="Pesquisar..." />
@@ -80,27 +80,6 @@
       <div class="dlg-actions">
         <button value="cancel" formnovalidate>Cancelar</button>
         <button id="btn-create" value="ok" class="primary">Criar</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Configurações -->
-  <dialog id="dlg-settings">
-    <form method="dialog" class="dlg">
-      <h2>Configurações</h2>
-      <label>Chave da API do Google (Maps)
-        <input id="cfg-key" placeholder="AIza..." autocomplete="off" />
-      </label>
-      <p class="small">Ative no Google Cloud: <b>Map Tiles API</b> (imagem do mapa), <b>Maps JavaScript API</b> e <b>Elevation API</b> (terreno do Google, opcional). Restrinja a chave ao endereço deste site.</p>
-<div class="web-only">
-      <label>OAuth Client ID (Google Drive)
-        <input id="cfg-client" placeholder="....apps.googleusercontent.com" autocomplete="off" />
-      </label>
-      <p class="small">Usado para sincronizar as missões com a pasta <b>Leo Pilot</b> do seu Google Drive. Veja o passo a passo em <a href="https://github.com/0xLeonardoCosta/Leo-Pilot/blob/main/docs/configuracao-google.md" target="_blank">docs/configuracao-google.md</a>.</p>
-      </div>
-      <div class="dlg-actions">
-        <button value="cancel" formnovalidate>Cancelar</button>
-        <button value="ok" class="primary">Salvar</button>
       </div>
     </form>
   </dialog>

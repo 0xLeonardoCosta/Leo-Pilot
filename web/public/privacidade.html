@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Política de privacidade — Leo Pilot</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<style>body{margin:0;background:#f4fbff;color:#1f2430;font:16px/1.6 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}main{max-width:720px;margin:0 auto;padding:32px 20px 60px}h1{line-height:1.2}h2{margin-top:32px;font-size:20px}a{color:#2a5caa}small{color:#5b6472}</style>
+</head>
+<body><main>
+<p><a href="./">← Leo Pilot</a></p>
+<h1>Política de privacidade</h1>
+<p><small>Atualizado em 22 de dezembro de 2026</small></p>
+<p><b>Em resumo:</b> o Leo Pilot não tem servidor nem banco de dados. Seus voos ficam no seu aparelho e, se você entrar com o Google, no seu próprio Google Drive. Quem mantém o Leo Pilot não recebe nem consegue ver esses dados.</p>
+<h2>O que o Leo Pilot usa</h2>
+<ul>
+<li><b>Missões:</b> área desenhada, rota, altitudes, terreno e ponto de decolagem.</li>
+<li><b>Registros de voo (app):</b> posição e telemetria do drone, bateria, eventos e coordenadas das fotos. As fotos ficam no cartão do drone.</li>
+<li><b>Localização do aparelho:</b> só para centralizar o mapa, e exigida pelo SDK do drone. O Leo Pilot não envia essa localização a quem o mantém.</li>
+</ul>
+<h2>Google Drive</h2>
+<ul>
+<li>O login pede só a permissão <code>drive.file</code>: o Leo Pilot enxerga apenas os arquivos que ele mesmo criou, na pasta "Leo Pilot". Seus outros arquivos ficam fora do alcance.</li>
+<li>Essa permissão serve somente para salvar, ler, atualizar e excluir missões e relatórios quando você usa o site ou o app.</li>
+<li>O site lê também um identificador da sua conta do Drive, para separar os voos de contas diferentes no mesmo navegador. Ele fica só no navegador.</li>
+<li>O uso das informações recebidas das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, inclusive os requisitos de Uso Limitado. Os dados não são vendidos, usados em publicidade nem usados para treinar inteligência artificial.</li>
+</ul>
+<h2>Serviços que recebem algum dado</h2>
+<p>Para funcionar, o site e o app buscam informações direto nestes serviços, que recebem o endereço IP do seu aparelho e o que está descrito:</p>
+<ul>
+<li><b>Google:</b> login e os arquivos do seu Drive.</li>
+<li><b>Esri e OpenStreetMap:</b> a região do mapa que você está vendo.</li>
+<li><b>OpenStreetMap Nominatim:</b> o texto digitado na busca de endereço.</li>
+<li><b>AWS Terrain Tiles:</b> a região da missão, para baixar o relevo.</li>
+<li><b>GitHub:</b> hospeda o site e o arquivo do app.</li>
+<li><b>DJI (só no app):</b> o SDK da DJI registra o app e consulta zonas de voo, e pode coletar dados conforme a <a href="https://www.dji.com/policy">política da DJI</a>.</li>
+</ul>
+<h2>Seus direitos e como apagar tudo</h2>
+<ul>
+<li><b>Drive:</b> apague a pasta "Leo Pilot".</li>
+<li><b>Permissão do Google:</b> remova o Leo Pilot em <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+<li><b>Navegador:</b> use "Sair" no planejador ou limpe os dados do site.</li>
+<li><b>Celular:</b> desinstale o app. Os arquivos exportados ficam em Downloads/LeoPilot até você apagar.</li>
+</ul>
+<p>Como não guardamos seus dados, o acesso, a correção e a exclusão previstos na LGPD são feitos por você, a qualquer momento, nos passos acima.</p>
+<h2>Contato</h2>
+<p>Dúvidas e pedidos: <a href="https://github.com/0xLeonardoCosta/Leo-Pilot/issues">github.com/0xLeonardoCosta/Leo-Pilot/issues</a>. As mensagens lá são públicas: não escreva dados pessoais.</p>
+</main></body>
+</html>

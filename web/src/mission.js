@@ -1,6 +1,6 @@
 // Montagem da missão: transforma a geometria + configurações em etapas, segmentos e waypoints
 // com altitude acompanhando o terreno.
-import { DRONES } from './drones.js';
+import { droneFor, validResolution } from './drones.js';
 import { captureGeometry } from './camera.js';
 import { frameFor, offsetPolygonXY, offsetPolylineXY, polygonAreaM2, sirgasUtmFor, distanceM, bearingDeg } from './geo.js';
 import { sweepLines, bestOrientation, bestEntry } from './planner/grid.js';
@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS = {
   corridorWidth: 60,
   battery: 'standard',
   batteryReservePct: 30,
-  terrainSource: 'terrarium', // 'terrarium' | 'google'
+  terrainSource: 'terrarium', // relevo aberto (AWS Terrain Tiles)
 };
 
 const TURN_PENALTY_S = 4; // parada e giro no fim de cada linha
@@ -50,7 +50,11 @@ const CLIMB_SPEED = 5, DESCENT_SPEED = 3, TRANSIT_SPEED = 10;
  */
 export function buildPlan(m, grid) {
   const s = { ...DEFAULT_SETTINGS, ...m.settings };
-  const drone = DRONES[s.droneModel];
+  const drone = droneFor(s.droneModel);
+  s.droneModel = drone.id;
+  s.resolution = validResolution(drone, s.resolution);
+  if (!drone.batteries[s.battery]) s.battery = 'standard';
+  s.terrainSource = 'terrarium'; // única fonte (missões antigas podiam ter 'google')
   const g = m.geometry || {};
   const shapePts = (m.type === 'linear' ? g.polyline : m.type === 'waypoint' ? (g.waypoints || []).map((w) => [w.lat, w.lon]) : g.polygon) || [];
   const minPts = m.type === 'linear' || m.type === 'waypoint' ? 2 : 3;
@@ -150,6 +154,8 @@ export function buildPlan(m, grid) {
     settings: s,
     orientation: gridOrientation,
     capture: { ...cap, speed, interval: cap.photoSpacing / speed },
+    // o app usa isto para a realidade aumentada, a sobreposição real e conferir o drone ligado
+    drone: { id: drone.id, name: drone.name, products: drone.products, validated: drone.validated, sensorW: drone.sensorW, sensorH: drone.sensorH, focal: drone.focal },
     refTakeoff: { lat: takeoff[0], lon: takeoff[1], ground: refGround },
     crs: { name: crs.name, epsg: crs.epsg, zone: crs.zone, south: crs.south },
     stages,

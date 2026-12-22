@@ -130,8 +130,14 @@ dialog { border: 0; border-radius: 8px; padding: 0; box-shadow: 0 10px 40px rgba
 .lock-logo { width: 96px; height: 96px; margin: 0 auto; display: block; filter: drop-shadow(0 6px 14px rgba(11,34,64,.35)); }
 .lock-box h1 { margin: 0; font-weight: 600; }
 .lock-box p { margin: 0; color: var(--muted); }
-.lock-box #pin { font-size: 26px; letter-spacing: 8px; text-align: center; padding: 10px; border: 0; border-bottom: 2px solid var(--blue); outline: none; }
-.lock-remember { font-size: 13px; color: var(--muted); display: flex; gap: 6px; justify-content: center; align-items: center; }
+.lock-box small { color: var(--muted); line-height: 1.4; }
+.lock-box button { padding: 12px; border-radius: 6px; font-size: 16px; }
+.lock-box button:disabled { opacity: .5; cursor: default; }
+.lock-box .secondary { background: transparent; border: 1px solid var(--blue); color: var(--blue); }
+.lock-box #entry-msg { color: var(--red); font-size: 13px; }
+.lock-box #entry-msg:empty { display: none; }
+.lock-box nav { font-size: 13px; color: var(--muted); }
+#btn-signout { border-color: transparent !important; color: var(--muted) !important; }
 #pin-msg { min-height: 18px; font-size: 13px; color: var(--red); }
 
 .brand-mark { width: 30px; height: 30px; vertical-align: -7px; margin-right: 4px; }

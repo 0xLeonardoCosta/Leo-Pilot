@@ -13,7 +13,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.GeolocationPermissions
-import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -35,6 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewModelScope
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +44,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** Endereço do planejador (o mesmo site): a chave do Google Maps só vale para este domínio. */
+/** Endereço do planejador (o mesmo site). */
 /** Abre o planejador já na janela de novo voo. */
 const val NEW_MISSION = "__new__"
 
@@ -98,11 +100,11 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
                     settings.allowFileAccess = false
                     // sem internet: usa a cópia do planejador guardada da última vez
                     settings.cacheMode = if (online(ctx)) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
-                    addJavascriptInterface(PlannerBridge(this, vm, activity, alive) { exit() }, "LeoPilotNative")
+                    PlannerBridge(this, vm, activity, alive) { exit() }.attach()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                             val u = req.url
-                            if (u.host == PLANNER_HOST) return false
+                            if (u.scheme == "https" && u.host == PLANNER_HOST) return false
                             // links externos (ajuda do Google, mapas) abrem no navegador
                             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, u)) }
                             return true
@@ -152,8 +154,9 @@ private fun online(ctx: Context): Boolean {
 }
 
 /**
- * Ponte JavaScript ↔ app. Só atende a página do planejador (domínio conferido a cada chamada).
- * As respostas voltam por window.__lpNativeCb(id, ok, payload).
+ * Ponte JavaScript ↔ app. O Android só cria o objeto LeoPilotNative em páginas do endereço do
+ * planejador e informa a origem de cada mensagem; mensagens de iframes são ignoradas.
+ * Pedido: {id, method, args}. Resposta: {id, ok, payload}.
  */
 private class PlannerBridge(
     private val web: WebView,
@@ -162,33 +165,37 @@ private class PlannerBridge(
     private val alive: java.util.concurrent.atomic.AtomicBoolean,
     private val onExit: () -> Unit,
 ) {
-    @JavascriptInterface
-    fun call(id: Int, method: String, argsJson: String) {
+    fun attach() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            vm.toast("Atualize o \"Android System WebView\" na Play Store para usar o planejador no app.")
+            return
+        }
+        WebViewCompat.addWebMessageListener(web, "LeoPilotNative", setOf("https://$PLANNER_HOST")) { _, message, _, isMainFrame, reply ->
+            val req = runCatching { JSONObject(message.data ?: "") }.getOrNull()
+            if (isMainFrame && req != null) handle(req, reply)
+        }
+    }
+
+    private fun handle(req: JSONObject, to: JavaScriptReplyProxy) {
+        val id = req.optInt("id")
+        val args = req.optJSONArray("args") ?: JSONArray()
         vm.viewModelScope.launch(Dispatchers.Main) {
-            if (!alive.get()) return@launch
-            // getUrl só pode ser lido no thread principal
-            val host = Uri.parse(web.url ?: "").host
-            if (host != PLANNER_HOST) return@launch reply(id, false, "Página não autorizada")
-            if (method == "exit") { reply(id, true, "null"); onExit(); return@launch }
-            val args = runCatching { JSONArray(argsJson) }.getOrDefault(JSONArray())
+            fun reply(ok: Boolean, payload: String) {
+                if (alive.get()) to.postMessage(JSONObject().put("id", id).put("ok", ok).put("payload", payload).toString())
+            }
             runCatching {
-                when (method) {
+                when (val method = req.optString("method")) {
+                    "exit" -> { onExit(); "null" }
                     "list" -> vm.plannerList(activity)
                     "download" -> vm.plannerDownload(activity, args.getString(0))
-                    "save" -> JSONObject().put("id", vm.plannerSave(activity, args.getString(0), args.optString(1).takeIf { it.isNotEmpty() && it != "null" })).toString()
-                    "getConfig" -> vm.drive.readFile(activity, "leopilot-config.json") ?: "null"
+                    "save" -> JSONObject().put("id", vm.plannerSave(activity, args.getString(0), if (args.isNull(1)) null else args.getString(1))).toString()
                     "delete" -> { vm.plannerDelete(activity, args.getString(0)); "null" }
                     "saveFile" -> JSONObject().put("name", saveToDownloads(web.context, args.getString(0), args.getString(1), args.optString(2, "text/plain"))).toString()
                     else -> throw IllegalArgumentException("Função desconhecida: $method")
                 }
-            }.onSuccess { reply(id, true, it) }
-                .onFailure { reply(id, false, it.message ?: it.toString()) }
+            }.onSuccess { reply(true, it) }
+                .onFailure { reply(false, it.message ?: it.toString()) }
         }
-    }
-
-    private fun reply(id: Int, ok: Boolean, payload: String) {
-        if (!alive.get()) return
-        web.evaluateJavascript("window.__lpNativeCb && window.__lpNativeCb($id, $ok, ${JSONObject.quote(payload)})", null)
     }
 }
 

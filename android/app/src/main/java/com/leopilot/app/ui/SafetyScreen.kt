@@ -96,7 +96,7 @@ fun SafetyScreen(
                     }
                     // ================= DURANTE O VOO
                     Section(Icons.Default.Sensors, "Durante o voo", "Quando parar e perguntar", Modifier.weight(1f)) {
-                        Setting("Parar diante de obstáculo", "Sensores da frente, de trás e de baixo (o Mini 3 Pro não vê dos lados): para a 6 m, apita e pergunta.") { Switch(p.obstacleStop, { v -> set { it.copy(obstacleStop = v) } }, colors = sw()) }
+                        Setting("Parar diante de obstáculo", "Sensores da frente, de trás e de baixo (o Mini 3 Pro, por exemplo, não vê dos lados): para a 6 m, apita e pergunta.") { Switch(p.obstacleStop, { v -> set { it.copy(obstacleStop = v) } }, colors = sw()) }
                         Setting("Proteção pelo terreno", "Para e pergunta se o drone ficar a menos de 15 m do solo pelo modelo de terreno (relevo mais alto que o previsto).") { Switch(p.terrainCheck, { v -> set { it.copy(terrainCheck = v) } }, colors = sw()) }
                         Setting("Vento máximo", "Acima disso a missão para e pergunta. Para fotos nítidas, até 8 m/s.") { Stepper(p.windMax, 1, 4..12, "m/s") { v -> set { it.copy(windMax = v) } } }
                     }

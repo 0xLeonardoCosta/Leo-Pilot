@@ -36,7 +36,15 @@ val OkGreen = Aero.LeafDark
 val Danger = Aero.Ruby
 
 @Composable
-fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit, onPlanner: (String?) -> Unit) {
+fun HomeScreen(ui: UiState, tel: Telemetry, onConnectDrive: () -> Unit, onSignOut: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit, onPlanner: (String?) -> Unit) {
+    var confirmSignOut by remember { mutableStateOf(false) }
+    if (confirmSignOut) AlertDialog(
+        onDismissRequest = { confirmSignOut = false },
+        title = { Text("Sair da conta?") },
+        text = { Text("Os voos sincronizados saem deste celular, mas continuam no seu Google Drive. Checkpoints em aberto deixam de valer até você entrar de novo.") },
+        confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("Sair") } },
+        dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancelar") } },
+    )
     AeroSky {
         Row(Modifier.fillMaxSize().safeArea().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Painel de status (vidro)
@@ -51,9 +59,10 @@ fun HomeScreen(ui: UiState, tel: Telemetry, prefs: PilotPrefs, onConnectDrive: (
                 }
                 StatusRow("SDK DJI", tel.sdkRegistered, if (!BuildConfig.HAS_DJI_KEY) "APK sem chave DJI" else tel.sdkMessage)
                 StatusRow("Controle RC-N1", tel.rcConnected, if (tel.rcConnected) "Conectado" else "Conecte o cabo USB")
-                StatusRow("Drone", tel.connected, if (tel.connected) "${tel.productType.replace('_', ' ')} · 🔋 ${tel.battery}% · GPS ${tel.gpsSatellites}" else "Ligue o drone")
+                StatusRow("Drone", tel.connected, if (tel.connected) "${com.leopilot.app.drone.DroneSupport.name(tel.productType)} · 🔋 ${tel.battery}% · GPS ${tel.gpsSatellites}" else "Ligue o drone")
                 StatusRow("Google Drive", ui.driveConnected, ui.driveStatus)
-                if (!ui.driveConnected) AeroButton("Conectar Google Drive", Modifier.fillMaxWidth(), icon = Icons.Default.CloudSync, onClick = onConnectDrive)
+                if (!ui.driveConnected) AeroButton("Entrar com Google", Modifier.fillMaxWidth(), icon = Icons.Default.CloudSync, onClick = onConnectDrive)
+                else TextButton(onClick = { confirmSignOut = true }) { Text("Sair da conta", color = Aero.InkSoft, fontSize = 13.sp) }
                 Spacer(Modifier.weight(1f))
                 AeroButton("Central de Segurança", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { onSafety() }
             }

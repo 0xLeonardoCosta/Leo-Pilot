@@ -21,6 +21,7 @@ export function missionDocument(mission, plan, grid) {
       crs: plan.crs,
       refTakeoff: plan.refTakeoff,
       capture: plan.capture,
+      drone: plan.drone,
       safety: plan.safety,
       stats: plan.stats,
       stages: plan.stages,

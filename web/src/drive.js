@@ -13,23 +13,28 @@ let token = null, tokenExp = 0, tokenClient = null, folderId = null;
 // ---------- Dentro do app Android ----------
 // O app expõe window.LeoPilotNative e usa o login do Google que ele já tem (o login do Google
 // não funciona dentro de WebView). As chamadas são assíncronas: o app responde em __lpNativeCb.
+// Versões novas do app usam WebMessageListener (postMessage), que o Android só entrega ao endereço
+// deste site; `call` é a ponte das versões até a build 32.
 const N = typeof window !== 'undefined' ? window.LeoPilotNative : null;
 export const isNative = !!N;
 let seq = 0;
 const pending = new Map();
 if (N) {
-  window.__lpNativeCb = (id, ok, payload) => {
+  const settle = (id, ok, payload) => {
     const p = pending.get(id);
     if (!p) return;
     pending.delete(id);
     if (ok) p.resolve(payload ? JSON.parse(payload) : null); else p.reject(new Error(payload || 'Falha no app'));
   };
+  if (N.call) window.__lpNativeCb = settle;
+  else N.onmessage = (e) => { const r = JSON.parse(e.data); settle(r.id, r.ok, r.payload); };
 }
 export function native(method, ...args) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
-    N.call(id, method, JSON.stringify(args));
+    if (N.call) N.call(id, method, JSON.stringify(args));
+    else N.postMessage(JSON.stringify({ id, method, args }));
   });
 }
 
@@ -44,11 +49,14 @@ function loadGis() {
   });
 }
 
+/** Carrega a biblioteca de login do Google com antecedência. */
+export const preload = () => (isNative ? Promise.resolve() : loadGis());
+
 export function isConnected() { return isNative || (!!token && Date.now() < tokenExp); }
 
 export async function connect(clientId, { silent = false } = {}) {
   if (isNative) return;
-  if (!clientId) throw new Error('Configure o OAuth Client ID em Configurações.');
+  if (!clientId) throw new Error('O login com Google ainda não está disponível.');
   await loadGis();
   await new Promise((resolve, reject) => {
     tokenClient = google.accounts.oauth2.initTokenClient({
@@ -121,27 +129,15 @@ export async function deleteMission(fileId) {
   await api(`${API}/files/${fileId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
 }
 
-// ---------- Configuração compartilhada (chave do Google Maps) ----------
-// O site guarda a chave num arquivo da pasta Leo Pilot; o planejador do app lê de lá
-// (digitar a chave no celular não é prático). A chave já é restrita ao endereço do site.
-const CONFIG = 'leopilot-config.json';
-
-export async function loadConfig() {
-  if (isNative) return native('getConfig');
-  const fid = await ensureFolder();
-  const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='${CONFIG}'`);
-  const f = (await api(`${API}/files?q=${q}&fields=files(id)`)).files[0];
-  return f ? api(`${API}/files/${f.id}?alt=media`) : null;
+/** Identificador da conta conectada (separa as missões por conta no mesmo navegador). */
+export async function accountId() {
+  if (isNative) return null;
+  return (await api(`${API}/about?fields=user(permissionId)`)).user.permissionId;
 }
 
-export async function saveConfig(obj) {
-  if (isNative) return;
-  const fid = await ensureFolder();
-  const q = encodeURIComponent(`'${fid}' in parents and trashed=false and name='${CONFIG}'`);
-  const f = (await api(`${API}/files?q=${q}&fields=files(id)`)).files[0];
-  const meta = { name: CONFIG, mimeType: 'application/json', ...(f ? {} : { parents: [fid] }) };
-  const boundary = 'leopilot' + Math.random().toString(36).slice(2);
-  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(obj)}\r\n--${boundary}--`;
-  const url = f ? `${UPLOAD}/files/${f.id}?uploadType=multipart` : `${UPLOAD}/files?uploadType=multipart`;
-  await api(url, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+/** Sai da conta: descarta o acesso (a autorização pode ser removida em myaccount.google.com). */
+export function disconnect() {
+  const t = token;
+  token = null; tokenExp = 0; folderId = null;
+  if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t, () => {});
 }
