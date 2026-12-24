@@ -1,6 +1,6 @@
 // Montagem da missão: transforma a geometria + configurações em etapas, segmentos e waypoints
 // com altitude acompanhando o terreno.
-import { droneFor, validResolution } from './drones.js';
+import { droneFor, validResolution, REAL_ENDURANCE } from './drones.js';
 import { captureGeometry } from './camera.js';
 import { frameFor, offsetPolygonXY, offsetPolylineXY, polygonAreaM2, sirgasUtmFor, distanceM, bearingDeg } from './geo.js';
 import { sweepLines, bestOrientation, bestEntry } from './planner/grid.js';
@@ -31,7 +31,7 @@ export const DEFAULT_SETTINGS = {
   sideOverlap: 70,
   gridMargin: 0,
   trajectory: 'straight', // 'straight' | 'curved'
-  headingMode: 'locked', // 'locked' | 'follow'
+  headingMode: 'follow', // o drone aponta o nariz para onde voa
   gimbalPitch: -90,
   splitStages: true, // passagem cruzada / oblíquo: cada passada vira uma etapa
   obliquePitch: -45,
@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS = {
   terrainSource: 'terrarium', // relevo aberto (AWS Terrain Tiles)
 };
 
-const TURN_PENALTY_S = 4; // parada e giro no fim de cada linha
+const TURN_PENALTY_S = 10; // fim de cada linha: duas paradas e dois giros de 90° (o drone voa de frente)
 const CLIMB_SPEED = 5, DESCENT_SPEED = 3, TRANSIT_SPEED = 10;
 
 /**
@@ -54,6 +54,7 @@ export function buildPlan(m, grid) {
   s.droneModel = drone.id;
   s.resolution = validResolution(drone, s.resolution);
   if (!drone.batteries[s.battery]) s.battery = 'standard';
+  s.headingMode = 'follow'; // missões antigas podiam ter 'locked'
   s.terrainSource = 'terrarium'; // única fonte (missões antigas podiam ter 'google')
   const g = m.geometry || {};
   const shapePts = (m.type === 'linear' ? g.polyline : m.type === 'waypoint' ? (g.waypoints || []).map((w) => [w.lat, w.lon]) : g.polygon) || [];
@@ -66,8 +67,10 @@ export function buildPlan(m, grid) {
   const groundAtXY = (xy) => groundAtLL(frame.toLL(xy));
   const refGround = groundAtLL(takeoff);
   const cap = captureGeometry(drone, s);
-  const speed = s.speed ? Math.min(s.speed, drone.maxSpeed) : cap.maxSpeed;
   const photosOn = s.captureMode === 'photo';
+  // o app não passa da velocidade que garante a sobreposição; o plano usa a mesma, para o tempo bater
+  const speedLimit = photosOn ? Math.max(1, Math.min(drone.maxSpeed, cap.maxSpeed)) : drone.maxSpeed;
+  const speed = s.speed ? Math.min(s.speed, speedLimit) : Math.max(1, cap.maxSpeed);
   const threshold = s.altitudeMode === 'agl' ? s.terrainThreshold : 0;
 
   const stages = [];
@@ -146,7 +149,7 @@ export function buildPlan(m, grid) {
   }
   const area = m.type === 'linear' ? s.corridorWidth * g.polyline.reduce((acc, p, i) => (i ? acc + distanceM(g.polyline[i - 1], p) : 0), 0) : m.type === 'waypoint' ? 0 : polygonAreaM2(g.polygon);
   const battery = drone.batteries[s.battery];
-  const usableMin = battery.flightMin * (1 - s.batteryReservePct / 100);
+  const usableMin = battery.flightMin * REAL_ENDURANCE * (1 - s.batteryReservePct / 100);
   const totalTime = flightTime + transitTime;
   const crs = sirgasUtmFor(frame.lat0, frame.lon0);
 
@@ -190,7 +193,7 @@ function linesToLegs(lines) {
 
 function buildSegment(name, legs, o) {
   const { frame, groundAtXY, refGround, s, speed, threshold, cap, photosOn } = o;
-  const locked = o.forceLocked || s.headingMode === 'locked';
+  const locked = o.forceLocked; // só as passadas inclinadas do oblíquo; no resto o drone voa de frente
   const wps = [];
   let dist = 0, time = 0, photoDist = 0;
   const push = (xy, ground, agl, kind, extra = {}) => {

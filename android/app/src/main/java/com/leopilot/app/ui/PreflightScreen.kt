@@ -25,12 +25,14 @@ import dji.sdk.keyvalue.value.flightcontroller.FailsafeAction
 @Composable
 fun PreflightScreen(
     item: MissionItem, tel: Telemetry, prefs: PilotPrefs, es: EngineState, progress: MissionProgress?, analysis: Pair<String, List<String>>?, simulationPassed: Boolean,
-    onBack: () -> Unit, onStart: (MissionCursor, FailsafeAction) -> Unit, onReset: () -> Unit,
-    onOfflineMap: (MapHandle) -> Unit, onReport: () -> Unit, onFlightView: () -> Unit,
+    onBack: () -> Unit, onStart: (MissionCursor, FailsafeAction, Boolean) -> Unit, onReset: () -> Unit,
+    onOfflineMap: (MapHandle) -> Unit, onReport: () -> Unit, onFlightView: () -> Unit, onLastReport: () -> Unit,
 ) {
     val m = item.mission
     var mapHandle by remember { mutableStateOf<MapHandle?>(null) }
     var askFailsafe by remember { mutableStateOf<MissionCursor?>(null) }
+    var askStorage by remember { mutableStateOf<MissionCursor?>(null) }
+    var withoutStorage by remember { mutableStateOf(false) }
     var stageChoice by remember { mutableStateOf(0) }
     val resume = progress?.resume
 
@@ -59,6 +61,15 @@ fun PreflightScreen(
             sim?.let { Check(it.text, it.ok) }
             Check("GPS: ${tel.gpsSatellites} satélites (mínimo ${prefs.gpsMin})", okGps)
             Check(if (tel.battery < 0) "Bateria: drone desligado (mínimo para decolar ${prefs.takeoffBatteryMin}%)" else "Bateria ${tel.battery}% (mínimo para decolar ${prefs.takeoffBatteryMin}%)", okBat)
+            val storage = com.leopilot.app.mission.StorageCheck.check(tel.sdState, tel.sdInserted, tel.photosLeft, m.stats.optInt("photos"))
+            if (okConn) Check(storage.text, storage.level == com.leopilot.app.mission.StorageCheck.Level.OK)
+            if (okConn && tel.battery >= 0) {
+                val from = resume ?: MissionCursor(stageChoice, 0, 0)
+                val minutes = remember(m.id, from) { com.leopilot.app.mission.BatteryEstimate.minutes(m, from.stage, from.wp) }
+                com.leopilot.app.mission.BatteryEstimate.check(minutes, tel.battery, prefs.batteryMin).let { Check(it.text, it.enough) }
+            }
+            // sem cartão (ou cheio): pede confirmação antes de seguir para a decolagem
+            fun begin(c: MissionCursor) { if (storage.needsConfirm && m.settings.captureMode != "manual") askStorage = c else { withoutStorage = false; askFailsafe = c } }
             Check(if (inGrid == null) "Posição do drone desconhecida" else if (inGrid) "Decolagem dentro do terreno da missão" else "Decolagem FORA do terreno da missão", inGrid == true)
             Check("Dados de obstáculo ${if (tel.obstacle != null) "recebidos" else "não recebidos (sem parada por obstáculo)"}", tel.obstacle != null)
             if (tel.simulator) Text("⚠ Simulador ligado", color = Danger, fontWeight = FontWeight.Bold)
@@ -68,7 +79,7 @@ fun PreflightScreen(
                 val cp = progress?.point
                 Text(if (cp != null) "🟣 Checkpoint salvo às ${localTime(cp.time)}: etapa ${resume.stage + 1}, rumo ao WP ${resume.wp + 1}. O drone decola, vai ao ponto roxo e continua a linha."
                     else "Ponto salvo: etapa ${resume.stage + 1}, trecho até o WP ${resume.wp + 1}", fontWeight = FontWeight.Medium, color = Blue, fontSize = 13.sp)
-                AeroButton(if (cp != null) "RETOMAR DO CHECKPOINT" else "RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark, enabled = !blocked) { askFailsafe = resume }
+                AeroButton(if (cp != null) "RETOMAR DO CHECKPOINT" else "RETOMAR DO PONTO SALVO", Modifier.fillMaxWidth(), color = Aero.Leaf, dark = Aero.LeafDark, enabled = !blocked) { begin(resume) }
             }
             if (m.stages.size > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +91,7 @@ fun PreflightScreen(
                 Text(m.stages[stageChoice].segments.joinToString { it.name }, fontSize = 12.sp, color = Color.Gray)
             }
             if (blocked) Text("Início bloqueado: resolva os itens com ⚠ do checklist.", fontSize = 12.sp, color = Danger)
-            AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember, enabled = !blocked) { askFailsafe = MissionCursor(stageChoice, 0, 0) }
+            AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember, enabled = !blocked) { begin(MissionCursor(stageChoice, 0, 0)) }
             AeroButton("Tela de voo (vídeo e controle)", Modifier.fillMaxWidth()) { onFlightView() }
             AeroButton("Baixar mapa offline da área", Modifier.fillMaxWidth(), color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3)) { mapHandle?.let(onOfflineMap) }
 
@@ -101,6 +112,7 @@ fun PreflightScreen(
                 Text(analysis.first, fontSize = 12.sp, color = Color.Gray)
                 analysis.second.forEach { Text("• $it", fontSize = 13.sp) }
             }
+            AeroButton("Resumo do último voo", Modifier.fillMaxWidth()) { onLastReport() }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AeroButton("Enviar relatório", color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3)) { onReport() }
                 TextButton(onClick = onReset) { Text("Zerar progresso", color = Danger) }
@@ -116,6 +128,15 @@ fun PreflightScreen(
     }
     }
 
+    askStorage?.let { cursor ->
+        AlertDialog(
+            onDismissRequest = { askStorage = null },
+            title = { Text(if (tel.photosLeft == 0) "Cartão de memória cheio" else "Drone sem cartão de memória", color = Danger, fontWeight = FontWeight.Bold) },
+            text = { Text("Nenhuma foto desta missão vai ser gravada. Coloque um cartão com espaço antes de decolar.\n\nSe continuar, o drone faz a rota inteira sem gravar as fotos.") },
+            confirmButton = { AeroButton("Voltar e colocar o cartão") { askStorage = null } },
+            dismissButton = { TextButton(onClick = { askStorage = null; withoutStorage = true; askFailsafe = cursor }) { Text("Estou ciente, voar sem gravar", color = Danger) } },
+        )
+    }
     askFailsafe?.let { cursor ->
         AlertDialog(
             onDismissRequest = { askFailsafe = null },
@@ -124,9 +145,9 @@ fun PreflightScreen(
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
                     val pre = prefs.failsafe
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.GOHOME) }) { Text((if (pre == "GOHOME") "✔ " else "") + "VOLTAR PARA CASA (recomendado)") }
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.HOVER) }) { Text((if (pre == "HOVER") "✔ " else "") + "PAIRAR NO LUGAR") }
-                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.LANDING) }) { Text((if (pre == "LANDING") "✔ " else "") + "POUSAR NO LUGAR") }
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.GOHOME, withoutStorage) }) { Text((if (pre == "GOHOME") "✔ " else "") + "VOLTAR PARA CASA (recomendado)") }
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.HOVER, withoutStorage) }) { Text((if (pre == "HOVER") "✔ " else "") + "PAIRAR NO LUGAR") }
+                    TextButton(onClick = { askFailsafe = null; onStart(cursor, FailsafeAction.LANDING, withoutStorage) }) { Text((if (pre == "LANDING") "✔ " else "") + "POUSAR NO LUGAR") }
                 }
             },
             dismissButton = { TextButton(onClick = { askFailsafe = null }) { Text("Cancelar") } },

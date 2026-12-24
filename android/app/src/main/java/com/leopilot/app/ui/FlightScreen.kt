@@ -53,6 +53,8 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
     var confirmCancel by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val target = mission.stages.getOrNull(es.stage)?.waypoints?.getOrNull(es.target)
+    // no chão, retomar passa pela tela de preparação: checklist, bateria e cartão de memória
+    fun inAir(action: () -> Unit) { if (tel.isFlying) action() else onBack() }
     fun toggleHelp() { help = !help; sp.edit().putBoolean("flightHelp", help).apply() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -106,14 +108,14 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 val canResume = es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.ERROR, Phase.RTH)
                 when {
                     canPause -> Labeled(help, "Pausar", "Para no ar e salva o ponto") { AeroBubble(Icons.Default.Pause, Aero.Aqua, "Pausar", 46.dp) { engine.pause() } }
-                    canResume -> Labeled(help, "Retomar missão", "Continua de onde parou") { AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 46.dp) { engine.resume() } }
+                    canResume -> Labeled(help, "Retomar missão", "Continua de onde parou") { AeroBubble(Icons.Default.PlayArrow, Aero.LeafDark, "Retomar missão", 46.dp) { inAir { engine.resume() } } }
                     else -> Labeled(help, "Pausar", "Disponível com a missão em andamento") { AeroBubble(Icons.Default.Pause, off, "Pausar (indisponível)", 46.dp) {} }
                 }
                 // Botão roxo: 1º toque cria o checkpoint (salva a posição e paira); com checkpoint salvo, volta a ele e continua
                 val cpSaved = es.checkpoint != null && es.phase in setOf(Phase.HOLD, Phase.MANUAL, Phase.RTH, Phase.ERROR)
                 when {
                     cpSaved -> Labeled(help, "Voltar ao checkpoint", "Vai ao ponto roxo e continua a linha") {
-                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 46.dp) { engine.resume() }
+                        AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Voltar ao checkpoint e continuar", 46.dp) { inAir { engine.resume() } }
                     }
                     tel.isFlying -> Labeled(help, "Criar checkpoint", "Salva este ponto e paira") {
                         AeroBubble(Icons.Default.Flag, Color(0xFF7E57C2), "Criar checkpoint", 46.dp) { engine.holdHere("Checkpoint criado pelo piloto") }
@@ -209,7 +211,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                             AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
                             AeroButton("Voltar para casa", Modifier.fillMaxWidth(), color = Color(0xFFFF6B6B), dark = Aero.Ruby) { engine.returnHome() }
                         }
-                        is Prompt.Wind, is Prompt.Gps, is Prompt.Distance -> {
+                        is Prompt.Wind, is Prompt.Gps, is Prompt.Distance, is Prompt.PhotoFail -> {
                             AeroButton("Voltar para casa (RTH)", Modifier.fillMaxWidth(), color = Color(0xFFFF6B6B), dark = Aero.Ruby) { engine.returnHome() }
                             AeroButton("Pairar aqui (checkpoint)", Modifier.fillMaxWidth(), color = Color(0xFF9575CD), dark = Color(0xFF5E35B1)) { engine.holdHere("Checkpoint após alerta") }
                             AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
@@ -241,8 +243,8 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 if (help) Text(if (cp != null) "Voe livre se quiser. Ao continuar, o drone vai ao ponto roxo e segue a linha de onde parou." else "Ao continuar, o drone volta ao início do trecho e refaz a linha.",
                     fontSize = 11.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
                 Row {
-                    TextButton(onClick = { engine.resume() }) { Text(if (cp != null) "VOLTAR AO CHECKPOINT E CONTINUAR" else "CONTINUAR A MISSÃO", color = Color(0xFF9DFF7A), fontWeight = FontWeight.Bold) }
-                    TextButton(onClick = { engine.resumeFromNext() }) { Text("PULAR P/ O PRÓXIMO WP", color = Aero.Sun, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { inAir { engine.resume() } }) { Text(if (cp != null) "VOLTAR AO CHECKPOINT E CONTINUAR" else "CONTINUAR A MISSÃO", color = Color(0xFF9DFF7A), fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { inAir { engine.resumeFromNext() } }) { Text("PULAR P/ O PRÓXIMO WP", color = Aero.Sun, fontWeight = FontWeight.Bold) }
                     if (es.phase != Phase.RTH) TextButton(onClick = { engine.returnHome("RTH com checkpoint salvo") }) { Text("VOLTAR P/ CASA", color = Color(0xFFFF8A80), fontWeight = FontWeight.Bold) }
                 }
             }

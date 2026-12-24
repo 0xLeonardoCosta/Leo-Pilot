@@ -33,6 +33,8 @@ data class UiState(
     val driveConnected: Boolean = false,
     val syncing: Boolean = false,
     val toast: String? = null,
+    /** Resumo a mostrar quando o voo termina. */
+    val flightReport: com.leopilot.app.mission.FlightReport? = null,
 )
 
 /** Preferências de segurança do piloto (Central de Segurança). */
@@ -172,9 +174,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             n
         }.onSuccess { n ->
             _ui.update { it.copy(syncing = false, driveConnected = true, driveStatus = "Google Drive sincronizado", toast = if (n > 0) "$n missão(ões) atualizada(s)" else null) }
+            uploadPending(activity)
         }.onFailure { e ->
             _ui.update { it.copy(syncing = false, driveStatus = "Drive: ${e.message}", toast = e.message) }
         }
+    }
+
+    /**
+     * Caixas-pretas que não subiram na hora (sem internet no local do voo): envia as dos últimos
+     * 7 dias que ainda estão só no celular.
+     */
+    private fun uploadPending(activity: Activity?) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val all = java.io.File(filesDir, "blackbox").listFiles().orEmpty().filter { now - it.lastModified() < 7 * 24 * 3600_000L }
+        val analyses = all.map { it.name }.toSet()
+        val files = all.filter { f ->
+            // a que está sendo gravada agora ainda não tem análise: espera (ou 1 h, se o app fechou no meio)
+            val done = f.extension != "csv" || f.name.replace("_caixa-preta_", "_analise_").replace(".csv", ".json") in analyses || now - f.lastModified() > 3600_000
+            done && !sp.getBoolean("sent_${f.name}", false)
+        }
+        var n = 0
+        runCatching { for (f in files) { sendFile(activity, f); n++ } }
+        if (n > 0) toast("$n arquivo(s) de voo que faltavam foram enviados ao Google Drive")
+    }
+
+    private suspend fun sendFile(activity: Activity?, f: java.io.File) {
+        drive.putLocalFile(activity, f, when (f.extension) { "csv" -> "text/csv"; "json" -> "application/json"; else -> "text/markdown" })
+        sp.edit().putBoolean("sent_${f.name}", true).apply()
+    }
+
+    fun closeFlightReport() = _ui.update { it.copy(flightReport = null) }
+    fun showLatestReport(item: MissionItem) {
+        val r = BlackBox.latestReport(filesDir, item.mission.name)
+        if (r == null) toast("Nenhum voo registrado nesta missão") else _ui.update { it.copy(flightReport = r) }
     }
 
     /** Envia o histórico (trocas de bateria, pausas) e o CSV das fotos para o Drive. */
@@ -189,13 +221,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // caixa preta: telemetria completa + análise
             blackBox?.let { bb ->
                 if (!bb.recording) {
-                    bb.csvFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "text/csv") }
-                    bb.reportFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "text/markdown") }
-                    bb.reportJsonFile?.takeIf { it.exists() }?.let { drive.putLocalFile(activity, it, "application/json") }
+                    listOfNotNull(bb.csvFile, bb.reportFile, bb.reportJsonFile).filter { it.exists() }.forEach { sendFile(activity, it) }
                 }
             }
         }.onSuccess { toast("Relatório do voo enviado ao Google Drive") }
-            .onFailure { toast("Relatório não enviado: ${it.message}") }
+            .onFailure { toast("Relatório guardado no celular: sobe ao Drive quando houver internet") }
     }
 
     // ---------------------------------------------------------------- navegação e missão
@@ -213,7 +243,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         progress = MissionProgress(item.mission.id, store.progressDir)
         engine = MissionEngine(item.mission, progress!!)
         blackBox = BlackBox(item.mission, engine!!, progress!!, filesDir).also { bb ->
-            bb.onFinished = { uploadReport(null) }
+            bb.onFinished = {
+                if (!Drone.telemetry.value.isFlying) bb.reportJsonFile?.let { f ->
+                    runCatching { com.leopilot.app.mission.FlightReport.from(JSONObject(f.readText())) }.onSuccess { r -> _ui.update { it.copy(flightReport = r) } }
+                }
+                uploadReport(null)
+            }
             // a caixa preta liga sozinha quando a missão começa
             bbJob?.cancel()
             bbJob = viewModelScope.launch { engine!!.state.collect { if (it.phase in MissionEngine.ACTIVE && !bb.recording) bb.start() } }

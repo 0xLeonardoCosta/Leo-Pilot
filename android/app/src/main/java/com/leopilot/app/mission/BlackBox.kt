@@ -246,7 +246,9 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
         val sb = StringBuilder()
         sb.append("# Caixa preta — ${mission.name}\n\n")
         sb.append("- Início: ${j.optString("inicio")} · duração ${f(j.optDouble("duracao_s") / 60)} min · ${j.optInt("amostras")} amostras · app ${j.optString("app_version")}${if (j.optBoolean("simulador")) " · **SIMULADOR**" else ""}\n\n")
-        sb.append("## Sugestões\n\n")
+        sb.append("## O que aconteceu\n\n")
+        FlightReport.from(j).findings.forEach { sb.append("- **${it.title}** (${it.whenText}). ${it.cause} ${it.action}".trim()).append("\n") }
+        sb.append("\n## Sugestões\n\n")
         j.getJSONArray("sugestoes").let { a -> for (i in 0 until a.length()) sb.append("- ${a.getString(i)}\n") }
         sb.append("\n## Números\n\n```json\n")
         val copy = JSONObject(j.toString()).apply { remove("eventos"); remove("sugestoes") }
@@ -263,6 +265,11 @@ class BlackBox(private val mission: Mission, private val engine: MissionEngine, 
             val a = j.optJSONArray("sugestoes") ?: return null
             return j.optString("inicio") to (0 until a.length()).map { a.getString(it) }
         }
+
+        /** Resumo do último voo desta missão, guardado no celular. */
+        fun latestReport(dir: File, missionName: String): FlightReport? =
+            File(dir, "blackbox").listFiles { x -> x.name.startsWith(safe(missionName) + "_analise_") && x.name.endsWith(".json") }
+                ?.maxByOrNull { it.lastModified() }?.let { f -> runCatching { FlightReport.from(JSONObject(f.readText())) }.getOrNull() }
 
         const val HEADER = "t_ms,fase,etapa,wp,lat,lon,alt_rel,alt_cmd,solo_dem,agl_est,agl_plan,vN,vE,vD,cmdN,cmdE,vel_plan,desvio_lat,falta_m,erro_dir,rumo,rumo_cmd,gimbal,bateria,bat_p_casa,sats,gps,modo,vs,vento,obs_frente,obs_min,obs_setores,obs_idade_ms,stick_max,ultrassom,ciclo_ms,tensao_mv,celula_min_mv,temp_bat,alerta_bat,alerta_bat_critico,rth_inteligente,go_home,failsafe"
 

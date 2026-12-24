@@ -62,7 +62,8 @@ sealed class Prompt(val title: String, val message: String) {
         if (landing) "O drone começou a pousar sozinho" else "O drone começou a voltar para casa sozinho",
         "$reason O checkpoint da missão foi salvo no ponto onde ele parou.",
     )
-    class LandingConfirm : Prompt("Confirmar pouso?", "O drone parou a cerca de 0,5 m do chão e espera confirmação (proteção de pouso da DJI). Confira se o local está livre. Você também pode baixar o stick esquerdo para pousar.")
+    class LandingConfirm : Prompt("Confirmar pouso?", "O drone parou a cerca de 0,5 m do que está embaixo dele (chão ou a sua mão) e espera confirmação. Confira se o local está livre e confirme, ou segure o stick esquerdo todo para baixo até os motores pararem.\n\nNão agarre o drone antes disso: ele entende como uma queda e acelera os motores para manter a altura.")
+    class PhotoFail(why: String) : Prompt("As fotos não estão sendo gravadas", "A câmera recusou 3 fotos seguidas ($why). Confira o cartão de memória. O drone parou e está pairando; o ponto foi salvo.")
     class OutsideTerrain : Prompt("Decolagem fora do terreno da missão", "O ponto de decolagem está fora da área de terreno baixada no planejamento. As altitudes vão usar o solo da decolagem planejada, o que pode estar errado. Continue só se o relevo for parecido.")
 }
 
@@ -105,6 +106,8 @@ data class FlightOptions(
     val windMax: Double = 10.0,
     val gpsMin: Int = 10,
     val signalWarn: Int = 40,
+    /** O piloto confirmou voar sem cartão de memória: falha de foto não para a missão. */
+    val photosOptional: Boolean = false,
 )
 
 /** Valores internos do controle, lidos pela caixa preta. */
@@ -140,6 +143,10 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
     private var legStart: RoutePoint? = null
     private var photoAccum = 0.0
     private var lastPhotoAt = 0L
+    private val photoBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var photoFails = 0
+    @Volatile private var photoStop: String? = null
+    private var ignorePhotoFail = false
     private var photoSeq = progress.photos.size
     private var holdUntil = 0L
     private var dirErrSince = 0L
@@ -175,7 +182,7 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
 
     /** "Continuar mesmo assim" depois de um alerta de vento, GPS ou distância: desliga só aquele alerta neste voo. */
     fun continueAnyway(p: Prompt) {
-        when (p) { is Prompt.Wind -> ignoreWind = true; is Prompt.Gps -> ignoreGps = true; is Prompt.Distance -> ignoreDistance = true; else -> {} }
+        when (p) { is Prompt.Wind -> ignoreWind = true; is Prompt.Gps -> ignoreGps = true; is Prompt.Distance -> ignoreDistance = true; is Prompt.PhotoFail -> ignorePhotoFail = true; else -> {} }
         _s.update { it.copy(prompt = null) }
         resume()
     }
@@ -233,6 +240,7 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         if (loop?.isActive == true) return
         opts = options
         ignoreWind = false; ignoreGps = false; ignoreDistance = false; batteryWarned = false
+        ignorePhotoFail = options.photosOptional; photoFails = 0; photoStop = null
         loop = scope.launch { runCatching { runMission(from) }.onFailure { fail(it) } }
     }
 
@@ -395,6 +403,7 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         _s.update { it.copy(phase = Phase.PREPARING, message = "Configurando o drone...", prompt = null) }
         val firstStart = progress.events.none { it.type == "inicio" }
         log(if (firstStart) "inicio" else "retomada", "Etapa ${from.stage + 1}, waypoint ${from.wp + 1}", MissionCursor(from.stage, 0, from.wp))
+        if (!resuming && opts.photosOptional) log("sem_cartao", "Piloto confirmou voar sem lugar para gravar as fotos")
 
         // 1) Segurança e câmera
         Drone.setFailsafe(opts.failsafe)
@@ -492,7 +501,7 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         val startAlt = if (useCp) (cp!!.altAbs - takeoffGround).coerceIn(2.0, 120.0) else alt(startWp)
         flyTransit(startPos, startAlt)
         setGimbalFor(wps[startIdx].first, startWp)
-        alignHeading(startWp.heading ?: Geo.bearing(startPos, wps[startIdx + 1].second.pos), startPos, startAlt)
+        alignHeading(legHeading(wps[startIdx].first, startWp, wps[startIdx + 1].second), startPos, startAlt)
         if (useCp) log("checkpoint_retomado", "Retomando do checkpoint (etapa ${from.stage + 1}, rumo ao WP ${from.wp + 1})")
 
         legStart = RoutePoint(startPos, startAlt)
@@ -504,6 +513,10 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         onLeg = true
 
         var lastAlong = 0.0
+        var turnSince = 0L // girando parado para o rumo do trecho
+        var turnedFor = -1
+        var modeLostAt = 0L
+        var modeRetryAt = 0L
         while (idx < wps.size && scopeActive()) {
             val now = System.currentTimeMillis()
             tick(now)
@@ -512,6 +525,19 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
             if (_s.value.phase == Phase.HOLD || now < holdUntil) { hold(); delay(100); continue }
             val pos = tel.position
             if (pos == null) { hold(); delay(100); continue }
+
+            // o drone saiu do modo de comando do app sem avisar (23/12: 2,4 s no meio da missão):
+            // registra, para de pedir velocidade e volta a pedir o controle
+            if (tel.flightMode.isNotBlank() && tel.flightMode != "VIRTUAL_STICK") {
+                if (modeLostAt == 0L) { modeLostAt = now; modeRetryAt = now + 1500 }
+                if (now - modeLostAt > 10_000) throw IllegalStateException("O drone parou de aceitar comandos (modo ${tel.flightMode}). Coloque o seletor do RC-N1 em N e retome.")
+                if (now >= modeRetryAt) { modeRetryAt = now + 3000; Drone.enableVirtualStick() }
+                hold(); delay(100); continue
+            }
+            if (modeLostAt != 0L) {
+                if (now - modeLostAt > 700) log("controle_perdido", "Ficou %.1f s fora do comando do app; seletor do controle: ${tel.rcMode.ifBlank { "não informado" }}. A missão continuou sozinha.".format((now - modeLostAt) / 1000.0))
+                modeLostAt = 0L
+            }
 
             val (segIdx, wp) = wps[idx]
             val prevWp = wps[idx - 1].second
@@ -523,18 +549,24 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
             if (prevWp.photo) stage().segments[segIdx].photo?.let { ph -> speed = min(speed, max(1.0, ph.distance / 2.2)) }
             val raw = Guidance.follow(start, target, pos, speed, stop)
             val cmd = raw.copy(alt = leadAlt(raw, start, target, wps.getOrNull(idx + 1)?.second, stop, tel))
-            val yaw = Geo.wrap180(prevWp.heading ?: wp.heading ?: Geo.bearing(start.pos, target.pos))
+            val legYaw = legHeading(segIdx, prevWp, wp)
+            val yawErr = Geo.wrap180(legYaw - tel.yaw)
+            val gs = hypot(tel.vNorth, tel.vEast)
             // começando um trecho com o nariz em outra direção: gira parado antes de acelerar
-            if (abs(Geo.wrap180(tel.yaw - yaw)) > 20 && hypot(tel.vNorth, tel.vEast) < 1.5) {
-                send(0.0, 0.0, cmd.alt, yaw); delay(100); continue
+            if (turnSince == 0L && turnedFor != idx && abs(yawErr) > 15 && gs < 1.5) turnSince = now
+            if (turnSince != 0L) {
+                if (abs(yawErr) > 5 && now - turnSince < 8000) { send(0.0, 0.0, cmd.alt, legYaw); delay(100); continue }
+                turnSince = 0L; turnedFor = idx
             }
+            // em movimento, vira aos poucos: girando rápido o drone não segue a velocidade comandada
+            val yaw = if (gs >= 1.5 && abs(yawErr) > 15) Geo.wrap180(tel.yaw + (if (yawErr > 0) 15 else -15)) else legYaw
 
             // fotos por distância ao longo de trechos com foto
             if (prevWp.photo) {
                 photoAccum += max(0.0, cmd.along - lastAlong)
                 val sp = stage().segments[segIdx].photo
                 if (sp != null && photoAccum >= sp.distance - 0.2) {
-                    if (now - lastPhotoAt >= 2100) {
+                    if (now - lastPhotoAt >= 2100 && !photoBusy.get()) {
                         photoAccum = 0.0
                         lastPhotoAt = now
                         scope.launch { takePhoto(tel, wp.gimbal) } // não trava o controle
@@ -562,6 +594,18 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
             }
             delay(100)
         }
+    }
+
+    /**
+     * Rumo do nariz no trecho: sempre para onde o drone vai (voa de frente, com os sensores
+     * dianteiros olhando o caminho). Exceções: rumo escolhido num waypoint livre e as passadas
+     * inclinadas do smart oblíquo, em que a câmera precisa olhar de lado. Missões antigas, salvas
+     * com direção "bloqueada", também passam a voar de frente.
+     */
+    private fun legHeading(segIdx: Int, a: Waypoint, b: Waypoint): Double {
+        val inclined = mission.type == "oblique" && (stage().segments.getOrNull(segIdx)?.gimbal ?: -90.0) > -85
+        val fixed = if (inclined || mission.type == "waypoint") a.heading else null
+        return Geo.wrap180(fixed ?: Geo.bearing(a.pos, b.pos))
     }
 
     private fun advance(wps: List<Pair<Int, Waypoint>>, idx: Int): Int {
@@ -643,6 +687,7 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         }
         // vai horizontalmente
         if (_s.value.phase != Phase.HOLD) _s.update { it.copy(phase = Phase.TRANSIT, message = "Indo para o início") }
+        var turnUntil = 0L // 0 = ainda não girou; −1 = já girou
         while (scopeActive()) {
             tick(System.currentTimeMillis())
             if (safetyChecks(t)) { delay(100); continue }
@@ -650,6 +695,15 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
             val p = t.position ?: break
             val d = Geo.distance(p, dest)
             if (d < 1.5 && hypot(t.vNorth, t.vEast) < 0.8) break
+            // gira primeiro, acelera depois: em 23/12 o drone virou 150° acelerando, saiu para o lado
+            // errado e a proteção "direção não confere" parou a missão
+            if (d > 5 && turnUntil != -1L) {
+                val h = Geo.wrap180(Geo.bearing(p, dest))
+                val now = System.currentTimeMillis()
+                if (turnUntil == 0L) turnUntil = now + 8000
+                if (abs(Geo.wrap180(t.yaw - h)) > 8 && now < turnUntil) { send(0.0, 0.0, climbTo, h); delay(100); continue }
+                turnUntil = -1L
+            }
             val (vn, ve) = Guidance.goTo(p, dest, 10.0)
             send(vn, ve, climbTo, Geo.wrap180(if (d > 5) Geo.bearing(p, dest) else t.yaw)); delay(100)
         }
@@ -716,6 +770,12 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
         }
         // Daqui para baixo: só quando o drone está se movendo pela missão (não redispara enquanto pausado)
         if (_s.value.phase == Phase.HOLD || _s.value.phase == Phase.STAGE_DONE) return false
+        photoStop?.let { why ->
+            photoStop = null; photoFails = 0
+            hover(); saveResume(); log("fotos_paradas", "3 fotos seguidas recusadas: $why"); Alarm.alarm()
+            _s.update { it.copy(phase = Phase.HOLD, message = "Fotos não gravadas", prompt = Prompt.PhotoFail(why)) }
+            return true
+        }
         // Vento, GPS e distância: param e perguntam
         if (!ignoreWind && tel.windSpeed > opts.windMax) {
             hover(); saveResume(); log("vento", "Vento %.1f m/s".format(tel.windSpeed)); Alarm.alarm()
@@ -852,11 +912,27 @@ class MissionEngine(val mission: Mission, private val progress: MissionProgress)
     private suspend fun hover() { repeat(10) { tick(System.currentTimeMillis()); hold(); delay(100) } }
 
     private suspend fun takePhoto(tel: Telemetry, gimbal: Double) {
+        if (!photoBusy.compareAndSet(false, true)) return
+        try { shoot(tel, gimbal) } finally { photoBusy.set(false) }
+    }
+
+    private suspend fun shoot(tel: Telemetry, gimbal: Double) {
         lastPhotoAt = System.currentTimeMillis()
-        // uma nova tentativa: a câmera recusou 1 de 3 fotos com -473 (alarme de tensão) com a bateria em 64%
+        // a câmera às vezes recusa por estar ocupada; em 23/12 uma única nova tentativa não bastou em
+        // metade dos casos e ficou um buraco de 13 m
         var r = Drone.shootPhoto()
-        if (r.isFailure) { log("foto", "Foto recusada (${r.exceptionOrNull()?.message}); tentando de novo"); delay(400); r = Drone.shootPhoto() }
-        r.onFailure { notify("Foto falhou: ${it.message}") }.onSuccess {
+        var tries = 1
+        val why = r.exceptionOrNull()?.message ?: ""
+        while (r.isFailure && tries < 5) { delay(300); r = Drone.shootPhoto(); tries++ }
+        if (r.isSuccess && tries > 1) log("foto", "Saiu na tentativa $tries ($why)")
+        r.onFailure {
+            photoFails++
+            if (!ignorePhotoFail || photoFails == 1) log("foto_perdida", "Foto perdida ($why)")
+            notify("Foto falhou: ${it.message}")
+            // no simulador o drone pode estar sem cartão: não para os testes
+            if (photoFails >= 3 && !ignorePhotoFail && !t.simulator) photoStop = why
+        }.onSuccess {
+            photoFails = 0
             // posição no momento em que a câmera confirmou o disparo: gravando antes do comando, o CSV
             // ficava 1,7 m atrás do GPS das fotos (1º voo real, 3,9 m/s ⇒ ~0,45 s de atraso do disparo)
             val now = t

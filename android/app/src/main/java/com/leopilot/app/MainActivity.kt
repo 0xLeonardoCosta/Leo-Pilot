@@ -121,20 +121,23 @@ class MainActivity : ComponentActivity() {
                         val analysis = androidx.compose.runtime.remember(item.mission.id, es.phase) { vm.latestAnalysis(item) }
                         PreflightScreen(item, tel, prefs, es, vm.progress, analysis, vm.simulationPassed(tel.productType),
                             onBack = { vm.go(Screen.HOME) },
-                            onStart = { cursor, fs ->
+                            onStart = { cursor, fs, noStorage ->
                                 vm.updatePrefs(prefs.copy(failsafe = fs.name))
-                                engine?.start(cursor, vm.flightOptions())
+                                engine?.start(cursor, vm.flightOptions().copy(photosOptional = noStorage))
                                 vm.go(Screen.FLIGHT)
                             },
                             onReset = { engine?.resetProgress() },
                             onOfflineMap = { h -> vm.toast("Baixando mapa offline..."); h.downloadOffline(item.mission) { msg -> vm.toast(msg) } },
                             onReport = { vm.uploadReport(this) },
-                            onFlightView = { vm.go(Screen.FLIGHT) })
+                            onFlightView = { vm.go(Screen.FLIGHT) },
+                            onLastReport = { vm.showLatestReport(item) })
                     }
                     Screen.FLIGHT -> ui.selected?.let { item ->
                         if (engine != null) FlightScreen(item.mission, tel, es, engine, onBack = { vm.go(Screen.PREFLIGHT) })
                     }
                 }
+
+                ui.flightReport?.let { com.leopilot.app.ui.FlightReportDialog(it) { vm.closeFlightReport() } }
 
                 // Ao terminar ou voltar para casa, envia o relatório automaticamente
                 LaunchedEffect(es.phase) {

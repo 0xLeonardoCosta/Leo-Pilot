@@ -104,6 +104,8 @@ data class Telemetry(
     val whiteBalance: String = "",
     val photosLeft: Int = -1,
     val sdState: String = "",
+    /** Há cartão na câmera? null = o drone não informou. */
+    val sdInserted: Boolean? = null,
     /** Tensão total (mV), menor tensão de célula (mV) e temperatura da bateria (°C). */
     val voltage: Int = -1,
     val cellMin: Int = -1,
@@ -229,6 +231,7 @@ object Drone {
             val cur = v?.currentCameraStorageInfo
             _t.update { it.copy(photosLeft = cur?.availablePhotoCount ?: -1, sdState = cur?.storageState?.name ?: "") }
         }
+        listen(CameraKey.KeyCameraSDCardInserted, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(sdInserted = v) } }
         listen(BatteryKey.KeyChargeRemainingInPercent) { v -> _t.update { it.copy(battery = v ?: -1) } }
         listen(GimbalKey.KeyGimbalAttitude, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(gimbalPitch = v?.pitch ?: it.gimbalPitch) } }
         listen(CameraKey.KeyCameraMode, ComponentIndexType.LEFT_OR_MAIN) { v -> _t.update { it.copy(cameraMode = v?.name ?: "") } }
@@ -445,7 +448,8 @@ class DjiException(val error: IDJIError) : Exception(
 
 /** Tradução dos códigos de erro da DJI que já apareceram nos testes. */
 fun djiErrorText(code: String?): String = when (code) {
-    "CANNOT_START_TASK_VLOTAGE_ALARM", "CANNOT_START_TASK_VOLTAGE_ALARM" -> "a bateria do drone está com alarme de tensão ($code)"
+    "CANNOT_START_TASK_VLOTAGE_ALARM", "CANNOT_START_TASK_VOLTAGE_ALARM" -> "a câmera recusou o disparo, provavelmente ocupada ($code)"
+    "CANNOT_START_TASK_ON_WEAK_GPS" -> "a câmera recusou o disparo: confira o cartão de memória ($code)"
     "CONTROL_AUTH_LANDING" -> "o drone está pousando e não aceita comandos ($code)"
     "SYSTEM_ERROR" -> "o drone recusou o comando agora ($code) — veja os avisos no DJI Fly"
     else -> code ?: "erro desconhecido"

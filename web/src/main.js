@@ -151,7 +151,6 @@ $('#dlg-new').addEventListener('close', () => {
     settings: { ...DEFAULT_SETTINGS, droneModel: $('#new-drone').value || DEFAULT_DRONE },
     geometry: { takeoff: null }, createdAt: now, updatedAt: now,
   };
-  if (newType === 'waypoint') m.settings.headingMode = 'follow';
   missions.push(m); saveMissions();
   openMission(m);
 });
@@ -278,7 +277,7 @@ function renderStats() {
   if (plan?.error) w.push(['info', plan.error]);
   else if (plan) {
     const s = plan.settings, drone = droneFor(s.droneModel);
-    if (s.speed && s.speed > plan.capture.maxSpeed + 1e-6 && s.captureMode === 'photo') w.push(['warn', `Velocidade acima do máximo para as fotos (${plan.capture.maxSpeed} m/s): a sobreposição frontal vai cair.`]);
+    if (current.settings.speed > plan.capture.speed + 0.05 && s.captureMode === 'photo') w.push(['info', `Velocidade limitada a ${plan.capture.speed.toFixed(1)} m/s para garantir a sobreposição das fotos.`]);
     if (plan.safety.limitExceeded) w.push(['error', `Altura acima de ${drone.maxAltitude} m do solo em algum ponto (limite legal).`]);
     if (plan.stats.batteries > 1) w.push(['info', `Missão maior que uma bateria: o app pausa e salva o ponto para você trocar a bateria e retomar (estimativa: ${plan.stats.batteries} baterias).`]);
     if (!drone.validated) w.push(['info', `${drone.name}: compatível pelo SDK, ainda não testado com o aparelho. O app pede a Simulação de voo antes da primeira missão.`]);
@@ -352,7 +351,6 @@ function renderForm() {
     if (t !== 'waypoint') h += stepper('sideOverlap', 'Sobreposição lateral', [-10, -1, 1, 10], { unit: '%' });
     if (grid_) h += stepper('gridMargin', 'Margem da grade', [-10, -1, 1, 10], { unit: 'm', help: 'Amplia a área para garantir cobertura nas bordas.' });
     h += select('trajectory', 'Modo de trajetória', [['straight', 'Reto'], ['curved', 'Curvo']]);
-    if (t !== 'oblique') h += select('headingMode', 'Modo de direção', [['locked', 'Bloqueado'], ['follow', 'Seguir rota']], 'Bloqueado: o drone mantém o mesmo rumo em todas as linhas (melhor para fotogrametria).');
     h += select('battery', 'Bateria', Object.entries(drone.batteries).map(([k, b]) => [k, b.name]));
     h += stepper('batteryReservePct', 'Reserva de bateria', [-10, -1, 1, 10], { unit: '%', help: 'Parte da bateria que não entra no planejamento (vento, retorno, imprevistos).' });
   }

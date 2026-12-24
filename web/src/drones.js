@@ -4,8 +4,8 @@
 // o da missão. `validated` = testado com o aparelho de verdade. Os demais são EXPERIMENTAIS: usam os
 // dados de câmera publicados pelo fabricante e o app exige a Simulação de voo antes da 1ª missão.
 //
-// minInterval: segundos entre fotos. O app nunca dispara mais rápido que 2,1 s, por isso o valor
-// dos modelos não testados é conservador mesmo quando a câmera é mais rápida.
+// minInterval: segundos entre fotos. O app voa na velocidade que dá 2,2 s entre fotos, por
+// isso nenhum modelo usa menos que isso, mesmo quando a câmera é mais rápida.
 const base = { maxSpeed: 15, maxAltitude: 120, gimbalPitchMin: -90, gimbalPitchMax: 0, gimbalYaw: false, validated: false };
 
 // Câmeras (sensor em mm, focal real em mm)
@@ -18,7 +18,7 @@ const one = (name, flightMin) => ({ standard: { name, flightMin } });
 export const DRONES = {
   mini3pro: {
     ...base, ...CAM_1_1_3, id: 'mini3pro', name: 'DJI Mini 3 Pro', products: ['DJI_MINI_3_PRO'], validated: true,
-    resolutions: { '12MP': { w: 4032, h: 3024, minInterval: 2.05 }, '48MP': { w: 8064, h: 6048, minInterval: 5.0 } },
+    resolutions: { '12MP': { w: 4032, h: 3024, minInterval: 2.2 }, '48MP': { w: 8064, h: 6048, minInterval: 5.0 } },
     batteries: { standard: { name: 'Padrão (2453 mAh)', flightMin: 34 }, plus: { name: 'Plus (3850 mAh)', flightMin: 47 } },
   },
   mini3: {
@@ -60,6 +60,10 @@ export const DRONES = {
     resolutions: { '45MP': { w: 8192, h: 5460, minInterval: 2.2 } }, batteries: one('TB60 / TB65 / TB100', 40),
   },
 };
+
+// Tempo de voo real em missão ÷ tempo de catálogo. Medido no Mini 3 Pro em 3 voos: 21 a 25 min por
+// bateria cheia, contra 34 de catálogo.
+export const REAL_ENDURANCE = 0.65;
 
 export const DEFAULT_DRONE = 'mini3pro';
 export const droneFor = (id) => DRONES[id] || DRONES[DEFAULT_DRONE];

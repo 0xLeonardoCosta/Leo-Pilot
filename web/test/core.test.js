@@ -13,7 +13,8 @@ describe('câmera', () => {
   it('bate com os números do Litchi (100 m, 12 MP, 80/70%)', () => {
     expect(gsdCm(mini, '12MP', 100)).toBeCloseTo(3.56, 2);
     const c = captureGeometry(mini, { altitude: 100, surfaceHeight: 0, frontOverlap: 80, sideOverlap: 70, resolution: '12MP' });
-    expect(c.maxSpeed).toBeCloseTo(10.5, 1);
+    expect(c.maxSpeed).toBeCloseTo(9.7, 1); // Litchi: 10,5 (2,05 s entre fotos); o app usa 2,2 s
+    expect(c.photoSpacing / 2.05).toBeCloseTo(10.5, 1);
     expect(c.lineSpacing).toBeCloseTo(43.1, 0);
   });
   it('GSD ↔ altura', () => {
@@ -112,3 +113,28 @@ describe('missão', () => {
     for (const x of p.stages[0].segments[0].waypoints) expect(x.alt).toBe(70);
   });
 });
+
+describe('voo de frente e tempo real', () => {
+  const polygon = [[-1.330, -48.400], [-1.330, -48.398], [-1.332, -48.398], [-1.332, -48.400]];
+  const mk = (type, settings) => buildPlan({ type, settings: { altitude: 30, frontOverlap: 80, ...settings }, geometry: { polygon, takeoff: [-1.330, -48.400] } }, null);
+  const diff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+
+  it.each(['area', 'crosshatch'])('%s: o nariz aponta para o próximo waypoint, mesmo em missão antiga "bloqueada"', (type) => {
+    const w = mk(type, { headingMode: 'locked' }).stages[0].segments[0].waypoints;
+    for (let i = 0; i < w.length - 1; i++) {
+      const b = (Math.atan2(w[i + 1].lon - w[i].lon, w[i + 1].lat - w[i].lat) * 180) / Math.PI;
+      expect(diff(w[i].heading, b)).toBeLessThan(2);
+    }
+  });
+  it('oblíquo: as passadas inclinadas continuam com rumo fixo', () => {
+    const obl = mk('oblique', {}).stages.flatMap((s) => s.segments).filter((g) => g.gimbal > -85);
+    expect(obl.length).toBe(4);
+    for (const g of obl) expect(new Set(g.waypoints.map((w) => w.heading)).size).toBe(1);
+  });
+  it('velocidade pedida acima do limite das fotos é limitada também no plano', () => {
+    const p = mk('area', { speed: 5 });
+    expect(p.capture.speed).toBeCloseTo(p.capture.maxSpeed, 5);
+    expect(p.stages[0].segments[0].waypoints[0].speed).toBeCloseTo(2.9, 1);
+  });
+});
+
