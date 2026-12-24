@@ -15,6 +15,8 @@ class FlightAdviceTest {
     @Test fun semCartaoOuCheioPedeConfirmacao() {
         assertTrue(StorageCheck.check("NOT_INSERTED", null, -1, 200).needsConfirm)
         assertTrue(StorageCheck.check("", false, -1, 200).needsConfirm)
+        assertEquals(StorageCheck.Level.MISSING, StorageCheck.check("", null, 0, 200).level) // voo de 23/12: "Cartão: 0"
+        assertEquals(StorageCheck.Level.FULL, StorageCheck.check("INSERTED", true, 0, 200).level)
         assertTrue(StorageCheck.check("INSERTED", true, 0, 200).needsConfirm)
         assertEquals(StorageCheck.Level.LOW, StorageCheck.check("INSERTED", true, 50, 200).level)
         assertEquals(StorageCheck.Level.OK, StorageCheck.check("INSERTED", true, 900, 200).level)

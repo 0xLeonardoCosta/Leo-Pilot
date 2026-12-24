@@ -82,7 +82,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 if (tel.simulator) Pill("SIMULADOR", Aero.Sun)
                 TopChip("Modo", "${tel.rcMode.ifBlank { "—" }} · ${modeName(tel.flightMode)}", help, "seletor C/N/S · modo do drone")
                 TopChip("GPS", "${tel.gpsSatellites}", help, "satélites (≥10 p/ voar)", if (tel.gpsSatellites in 1..9) Aero.Sun else Aero.OnDark)
-                TopChip("Sinal", if (tel.signal >= 0) "${tel.signal}%" else "—", help, "qualidade do rádio", if (tel.signal in 0..40) Aero.Sun else Aero.OnDark)
+                SignalChip(tel, help)
                 TopChip("Bateria", "${tel.battery}%", help, if (tel.remainingFlightS > 0) "~${tel.remainingFlightS / 60} min de voo" else "carga do drone", if (tel.battery in 0..35) Color(0xFFFF8A80) else Aero.OnDark)
                 TopChip("Voo", fmtClock(tel.flightTimeS), help, "tempo no ar")
                 TopChip("Vento", if (tel.windSpeed >= 0) "%.1f m/s".format(tel.windSpeed) else "—", help, if (tel.windWarning.isNotBlank() && tel.windWarning != "LEVEL_0") "alerta de vento!" else "medido pelo drone")
@@ -209,6 +209,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                             AeroButton("OK", Modifier.fillMaxWidth()) { engine.dismissPrompt() }
                         }
                         is Prompt.Terrain, is Prompt.Direction -> {
+                            if (p is Prompt.Direction) AeroButton("Tentar de novo (volta ao checkpoint)", Modifier.fillMaxWidth(), color = Color(0xFF9575CD), dark = Color(0xFF5E35B1)) { inAir { engine.resume() } }
                             AeroButton("Assumir manual", Modifier.fillMaxWidth(), color = Aero.Sun, dark = Aero.Ember) { engine.takeManual() }
                             AeroButton("Voltar para casa", Modifier.fillMaxWidth(), color = Color(0xFFFF6B6B), dark = Aero.Ruby) { engine.returnHome() }
                         }

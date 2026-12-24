@@ -134,6 +134,10 @@ object Drone {
     private val km get() = KeyManager.getInstance()
     private val holder = Any()
 
+    /** Último comando enviado e último dado recebido do drone (para o ícone de sinal). */
+    @Volatile var lastSentAt = 0L; private set
+    @Volatile var lastReceivedAt = 0L; private set
+
     private val _t = MutableStateFlow(Telemetry())
     val telemetry: StateFlow<Telemetry> = _t.asStateFlow()
     val events = MutableSharedFlow<DroneEvent>(extraBufferCapacity = 32)
@@ -169,7 +173,7 @@ object Drone {
         // cada leitura isolada: uma chave não suportada não derruba as outras nem o app
         runCatching {
             val key: DJIKey<T> = if (index != null) KeyTools.createKey(info, index) else KeyTools.createKey(info)
-            km.listen(key, holder, true) { _, v -> runCatching { onValue(v) } }
+            km.listen(key, holder, true) { _, v -> lastReceivedAt = System.currentTimeMillis(); runCatching { onValue(v) } }
         }.onFailure { Log.w(TAG, "Chave indisponível: ${it.message}") }
     }
 
@@ -258,6 +262,7 @@ object Drone {
         try {
             PerceptionManager.getInstance().addObstacleDataListener(ObstacleDataListener { d: ObstacleData? ->
                 if (d == null) return@ObstacleDataListener
+                lastReceivedAt = System.currentTimeMillis()
                 // O SDK entrega em milímetros; 0 ou valores enormes = sem leitura
                 fun mm(v: Int) = if (v <= 0 || v >= 60000) Double.POSITIVE_INFINITY else v / 1000.0
                 val hor = d.horizontalObstacleDistance?.map { mm(it) } ?: emptyList()
@@ -397,6 +402,7 @@ object Drone {
             yaw = yawDeg
         }
         vs.sendVirtualStickAdvancedParam(p)
+        lastSentAt = System.currentTimeMillis()
     }
 
     // ---------------- Vídeo ----------------

@@ -131,7 +131,7 @@ fun PreflightScreen(
     askStorage?.let { cursor ->
         AlertDialog(
             onDismissRequest = { askStorage = null },
-            title = { Text(if (tel.photosLeft == 0) "Cartão de memória cheio" else "Drone sem cartão de memória", color = Danger, fontWeight = FontWeight.Bold) },
+            title = { Text(if (tel.sdState == "INSERTED" || tel.sdInserted == true) "Cartão de memória cheio" else "Drone sem cartão de memória", color = Danger, fontWeight = FontWeight.Bold) },
             text = { Text("Nenhuma foto desta missão vai ser gravada. Coloque um cartão com espaço antes de decolar.\n\nSe continuar, o drone faz a rota inteira sem gravar as fotos.") },
             confirmButton = { AeroButton("Voltar e colocar o cartão") { askStorage = null } },
             dismissButton = { TextButton(onClick = { askStorage = null; withoutStorage = true; askFailsafe = cursor }) { Text("Estou ciente, voar sem gravar", color = Danger) } },

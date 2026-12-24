@@ -52,7 +52,7 @@ sealed class Prompt(val title: String, val message: String) {
     class Obstacle(distance: Double) : Prompt("Obstáculo a ${"%.1f".format(distance)} m", "O drone parou. Cancelar o voo (voltar para casa) ou assumir o controle manual para contornar e depois retomar do próximo waypoint?")
     class BatteryLow(pct: Int, auto: Boolean) : Prompt("Bateria baixa: $pct%", if (auto) "Retornando para casa agora. O ponto da missão foi salvo. Você pode cancelar o retorno e pilotar manualmente." else "Volte para casa agora.")
     class ControlLost(reason: String) : Prompt("Missão interrompida", reason)
-    class Direction(err: Double) : Prompt("Direção não confere", "O drone não se moveu na direção comandada (erro de ${err.toInt()}°). A missão foi parada por segurança. Assuma o controle.")
+    class Direction(err: Double) : Prompt("Direção não confere", "O drone não se moveu na direção comandada (erro de ${err.toInt()}°). A missão foi parada por segurança e o ponto foi salvo. Se o drone estiver parado e o local livre, tente de novo; se repetir, assuma o controle.")
     class Terrain(clear: Double) : Prompt("Perto do terreno", "Altura estimada acima do solo: ${clear.toInt()} m. O drone parou. Assuma o controle ou retome se for seguro.")
     class SignalBack(failsafe: String) : Prompt("Sinal do controle voltou", "Durante a falta de sinal o drone executou: $failsafe. O ponto da missão foi salvo. O que fazer agora?")
     class Wind(v: Double, max: Double) : Prompt("Vento forte: ${"%.1f".format(v)} m/s", "O limite configurado é ${max.toInt()} m/s. O drone parou e está pairando. Com vento forte as fotos borram, a bateria acaba mais rápido e o retorno fica mais difícil.")

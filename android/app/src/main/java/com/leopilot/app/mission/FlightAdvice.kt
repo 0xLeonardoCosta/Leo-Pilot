@@ -23,6 +23,8 @@ object StorageCheck {
      */
     fun check(state: String, inserted: Boolean?, photosLeft: Int, needed: Int): Result = when {
         state == "NOT_INSERTED" || (state != "INSERTED" && inserted == false) -> Result(Level.MISSING, "SEM CARTÃO DE MEMÓRIA no drone: as fotos não serão gravadas")
+        // 23/12: sem cartão, o Mini 3 Pro só informou "cabem 0 fotos"
+        photosLeft == 0 && state != "INSERTED" && inserted != true -> Result(Level.MISSING, "SEM CARTÃO DE MEMÓRIA (ou cartão cheio): cabem 0 fotos")
         photosLeft == 0 -> Result(Level.FULL, "Cartão de memória CHEIO: não cabe mais nenhuma foto")
         photosLeft in 1 until needed -> Result(Level.LOW, "Cartão: cabem $photosLeft fotos e a missão tem $needed")
         photosLeft > 0 -> Result(Level.OK, "Cartão de memória: cabem $photosLeft fotos")

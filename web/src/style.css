@@ -85,6 +85,8 @@ button.icon:hover { background: var(--hover); }
 .seg button:disabled { color: var(--off); cursor: not-allowed; }
 select { border: 0; border-bottom: 1px solid var(--under); padding: 6px 4px; font-size: 15px; color: var(--blue); background: transparent; max-width: 60%; }
 .row:first-child select { max-width: 100%; }
+.row.inline select { min-width: 0; text-overflow: ellipsis; }
+.row.inline > label { flex: none; max-width: 60%; }
 .adv-toggle { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); margin-top: 8px; padding: 12px; font-weight: 600; color: var(--text); }
 .import { width: 100%; border: 2px dashed var(--under); background: none; color: var(--muted); padding: 12px; border-radius: 6px; margin: 4px 0 6px; letter-spacing: .5px; }
 .slider { display: flex; align-items: center; gap: 8px; }
