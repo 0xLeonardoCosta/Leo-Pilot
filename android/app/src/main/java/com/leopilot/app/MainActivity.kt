@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,8 +59,22 @@ class MainActivity : ComponentActivity() {
 
         val crash = runCatching { com.leopilot.app.util.CrashReport.collectNew(this) }.getOrNull()
 
+        // antes do primeiro quadro: à noite a tela não pode abrir clara
+        com.leopilot.app.ui.Aero.dark = vm.theme.value.isDark(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = com.leopilot.app.ui.Aero.AquaDark, secondary = com.leopilot.app.ui.Aero.Leaf, surface = Color(0xFFF4FBFF))) {
+            val theme by vm.theme.collectAsState()
+            // no automático, confere a hora a cada minuto (muda sozinho às 18h e às 6h)
+            LaunchedEffect(theme) {
+                while (true) {
+                    com.leopilot.app.ui.Aero.dark = theme.isDark(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+                    kotlinx.coroutines.delay(60_000)
+                }
+            }
+            val aero = com.leopilot.app.ui.Aero
+            val scheme = if (aero.dark) androidx.compose.material3.darkColorScheme(primary = aero.AquaDark, secondary = aero.Leaf, surface = aero.Surface, surfaceContainerHigh = aero.Surface, onSurface = aero.Ink, onSurfaceVariant = aero.InkSoft)
+                else lightColorScheme(primary = aero.AquaDark, secondary = aero.Leaf, surface = aero.Surface)
+            MaterialTheme(colorScheme = scheme) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides aero.Ink) {
                 var crashText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(crash) }
                 crashText?.let { txt -> com.leopilot.app.ui.CrashDialog(txt) { crashText = null; com.leopilot.app.util.CrashReport.markSeen(this@MainActivity) } }
                 val ui by vm.ui.collectAsState()
@@ -100,7 +113,8 @@ class MainActivity : ComponentActivity() {
                         onSync = { if (vm.drive.signedIn) vm.sync(this) else connectDrive(silent = false) },
                         onOpen = { vm.open(it) },
                         onSafety = { vm.go(Screen.SAFETY) },
-                        onPlanner = { vm.openPlanner(it) })
+                        onPlanner = { vm.openPlanner(it) },
+                        theme = theme, onTheme = { vm.setTheme(theme.next()) })
                     Screen.PLANNER -> com.leopilot.app.ui.PlannerScreen(vm, vm.plannerOpenId, onExit = { vm.closePlanner() })
                     Screen.SAFETY -> com.leopilot.app.ui.SafetyScreen(prefs, tel, ui.missions, ui.selected,
                         onChange = { vm.updatePrefs(it) },
@@ -133,7 +147,8 @@ class MainActivity : ComponentActivity() {
                             onLastReport = { vm.showLatestReport(item) })
                     }
                     Screen.FLIGHT -> ui.selected?.let { item ->
-                        if (engine != null) FlightScreen(item.mission, tel, es, engine, onBack = { vm.go(Screen.PREFLIGHT) })
+                        if (engine != null) FlightScreen(item.mission, tel, es, engine, onBack = { vm.go(Screen.PREFLIGHT) },
+                            onDark = { vm.setTheme(if (com.leopilot.app.ui.Aero.dark) com.leopilot.app.ui.ThemeMode.LIGHT else com.leopilot.app.ui.ThemeMode.DARK) })
                     }
                 }
 
@@ -143,7 +158,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(es.phase) {
                     if (es.phase == com.leopilot.app.mission.Phase.COMPLETE || es.phase == com.leopilot.app.mission.Phase.RTH) vm.uploadReport(this@MainActivity)
                 }
-            }
+            } }
         }
     }
 

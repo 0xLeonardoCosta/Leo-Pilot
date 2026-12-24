@@ -103,6 +103,12 @@ class MapHandle(val view: MapView) {
         view.invalidate()
     }
 
+    /** À noite a imagem de satélite clara incomoda: escurece os blocos do mapa. */
+    fun setDark(on: Boolean) {
+        view.overlayManager.tilesOverlay.setColorFilter(if (!on) null else android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(0.5f, 0.52f, 0.55f, 1f) }))
+        view.invalidate()
+    }
+
     /** Baixa a área da missão (zoom 12–18) para usar sem internet. */
     fun downloadOffline(m: Mission, onDone: (String) -> Unit) {
         val pts = m.allWaypoints.map { GeoPoint(it.lat, it.lon) } + GeoPoint(m.refTakeoff.lat, m.refTakeoff.lon)
@@ -141,7 +147,7 @@ fun MissionMap(modifier: Modifier = Modifier, satellite: Boolean = true, onReady
         onReady(handle)
         onDispose { handle.view.onPause() }
     }
-    AndroidView(factory = { handle.view }, modifier = modifier)
+    AndroidView(factory = { handle.view }, modifier = modifier, update = { handle.setDark(Aero.dark) })
 }
 
 private fun arrowIcon(ctx: Context): BitmapDrawable {

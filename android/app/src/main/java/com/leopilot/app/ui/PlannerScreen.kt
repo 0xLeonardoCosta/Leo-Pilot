@@ -86,7 +86,7 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
     }
 
     // fundo branco como o painel do planejador: a faixa do notch fica limpa (sem o céu do app)
-    Box(Modifier.fillMaxSize().background(Color.White)) {
+    Box(Modifier.fillMaxSize().background(Aero.Surface)) {
         Box(Modifier.fillMaxSize().safeArea()) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
@@ -134,7 +134,8 @@ fun PlannerScreen(vm: AppViewModel, openMissionId: String?, onExit: () -> Unit) 
                             return true
                         }
                     }
-                    loadUrl("$PLANNER_URL?app=android")
+                    setBackgroundColor(if (Aero.dark) 0xFF121A24.toInt() else android.graphics.Color.WHITE)
+                    loadUrl("$PLANNER_URL?app=android&tema=${if (Aero.dark) "escuro" else "claro"}")
                     webView = this
                 }
             })

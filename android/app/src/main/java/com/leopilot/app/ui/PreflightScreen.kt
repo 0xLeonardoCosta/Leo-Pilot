@@ -43,8 +43,8 @@ fun PreflightScreen(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") }
                 Text(m.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, color = Aero.Ink)
             }
-            Text("${typeName(m.type)} · ${m.settings.altitude.toInt()} m ${if (m.agl) "acima do solo" else "acima da decolagem"} · ${m.crsName}", color = Color.Gray, fontSize = 13.sp)
-            Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFFFFE2BF), Color(0xFFFFC98A)))).glossTop(0.5f).padding(10.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            Text("${typeName(m.type)} · ${m.settings.altitude.toInt()} m ${if (m.agl) "acima do solo" else "acima da decolagem"} · ${m.crsName}", color = Aero.InkSoft, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Aero.StatTop, Aero.StatBottom))).glossTop(0.5f).padding(10.dp), horizontalArrangement = Arrangement.SpaceAround) {
                 Stat("⏱", fmtMin(m.stats.optDouble("time"))); Stat("📍", "${m.allWaypoints.size}"); Stat("📷", "${m.stats.optInt("photos")}"); Stat("🔋", "${m.stats.optInt("batteries", 1)}")
             }
 
@@ -88,7 +88,7 @@ fun PreflightScreen(
                     Text("${stageChoice + 1} de ${m.stages.size}", fontWeight = FontWeight.Bold)
                     TextButton(onClick = { stageChoice = (stageChoice + 1).coerceAtMost(m.stages.size - 1) }) { Text("+") }
                 }
-                Text(m.stages[stageChoice].segments.joinToString { it.name }, fontSize = 12.sp, color = Color.Gray)
+                Text(m.stages[stageChoice].segments.joinToString { it.name }, fontSize = 12.sp, color = Aero.InkSoft)
             }
             if (blocked) Text("Início bloqueado: resolva os itens com ⚠ do checklist.", fontSize = 12.sp, color = Danger)
             AeroButton(if (resume != null) "INICIAR DO COMEÇO DA ETAPA" else "INICIAR MISSÃO", Modifier.fillMaxWidth(), color = Color(0xFFFFA24A), dark = Aero.Ember, enabled = !blocked) { begin(MissionCursor(stageChoice, 0, 0)) }
@@ -98,18 +98,18 @@ fun PreflightScreen(
             HorizontalDivider()
             Text("Histórico", fontWeight = FontWeight.Bold, color = Aero.Ink)
             val swaps = progress?.batterySwaps().orEmpty()
-            if (swaps.isEmpty()) Text("Nenhuma troca de bateria registrada.", color = Color.Gray, fontSize = 13.sp)
+            if (swaps.isEmpty()) Text("Nenhuma troca de bateria registrada.", color = Aero.InkSoft, fontSize = 13.sp)
             swaps.forEachIndexed { i, (before, after) ->
                 Text("Troca ${i + 1}: ${localTime(after.time)} — parou na etapa ${(before?.cursor?.stage ?: 0) + 1}, WP ${(before?.cursor?.wp ?: 0) + 1} com ${before?.battery ?: "?"}%; voltou com ${after.battery ?: "?"}%", fontSize = 13.sp)
             }
             progress?.events?.takeLast(8)?.reversed()?.forEach { e ->
-                Text("${localTime(e.time)} · ${e.type} · ${e.note}", fontSize = 12.sp, color = Color.DarkGray)
+                Text("${localTime(e.time)} · ${e.type} · ${e.note}", fontSize = 12.sp, color = Aero.InkSoft)
             }
             Text("${progress?.photos?.size ?: 0} fotos registradas", fontSize = 13.sp)
             if (analysis != null) {
                 HorizontalDivider()
                 Text("Caixa preta — última análise", fontWeight = FontWeight.Bold)
-                Text(analysis.first, fontSize = 12.sp, color = Color.Gray)
+                Text(analysis.first, fontSize = 12.sp, color = Aero.InkSoft)
                 analysis.second.forEach { Text("• $it", fontSize = 13.sp) }
             }
             AeroButton("Resumo do último voo", Modifier.fillMaxWidth()) { onLastReport() }
@@ -117,7 +117,7 @@ fun PreflightScreen(
                 AeroButton("Enviar relatório", color = Color(0xFF7FA9D1), dark = Color(0xFF4A76A3)) { onReport() }
                 TextButton(onClick = onReset) { Text("Zerar progresso", color = Danger) }
             }
-            if (es.message.isNotBlank()) Text(es.message, color = Color.Gray, fontSize = 12.sp)
+            if (es.message.isNotBlank()) Text(es.message, color = Aero.InkSoft, fontSize = 12.sp)
         }
         Box(Modifier.weight(1f).fillMaxHeight().aeroGlass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
             MissionMap(Modifier.fillMaxSize()) { h -> mapHandle = h; h.showMission(m, fit = true) }
@@ -157,7 +157,7 @@ fun PreflightScreen(
 
 @Composable
 private fun Stat(icon: String, v: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Text(icon); Text(v, color = Color(0xFF8A4A12), fontSize = 13.sp)
+    Text(icon); Text(v, color = Aero.StatInk, fontSize = 13.sp)
 }
 
 @Composable

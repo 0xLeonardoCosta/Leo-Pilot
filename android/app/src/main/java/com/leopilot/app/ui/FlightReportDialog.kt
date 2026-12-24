@@ -21,7 +21,7 @@ import com.leopilot.app.mission.FlightReport
 @Composable
 fun FlightReportDialog(r: FlightReport, onClose: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onClose, containerColor = Color(0xFFF4FBFF), shape = RoundedCornerShape(26.dp),
+        onDismissRequest = onClose, containerColor = Aero.Surface, shape = RoundedCornerShape(26.dp),
         title = { Text("Resumo do voo", fontWeight = FontWeight.Bold, color = Aero.Ink) },
         text = {
             Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -30,8 +30,8 @@ fun FlightReportDialog(r: FlightReport, onClose: () -> Unit) {
                 r.findings.forEach { f ->
                     val (bg, fg, mark) = when (f.level) {
                         FlightReport.Level.PROBLEM -> Triple(Color(0x1FC92C55), Aero.Ruby, "✖ ")
-                        FlightReport.Level.WARNING -> Triple(Color(0x26FF9F1C), Color(0xFF8A3B00), "⚠ ")
-                        FlightReport.Level.INFO -> Triple(Color(0x0D0B2240), Aero.Ink, "")
+                        FlightReport.Level.WARNING -> Triple(Color(0x26FF9F1C), Aero.WarnInk, "⚠ ")
+                        FlightReport.Level.INFO -> Triple(Aero.Tint, Aero.Ink, "")
                     }
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg).padding(10.dp)) {
                         Text(mark + f.title, color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)

@@ -45,8 +45,8 @@ fun MissionTypeIcon(type: String, size: Dp = 52.dp) {
     val shape = RoundedCornerShape(size * 0.28f)
     Box(
         Modifier.size(size).shadow(4.dp, shape).clip(shape)
-            .background(Brush.verticalGradient(listOf(top, bottom)))
-            .border(1.dp, Color(0xAAFFFFFF), shape)
+            .background(Brush.verticalGradient(listOf(Aero.fill(top), Aero.fill(bottom))))
+            .border(1.dp, Aero.edge(0.67f), shape)
             .glossTop(0.45f),
         contentAlignment = Alignment.Center,
     ) {
@@ -62,8 +62,8 @@ fun MissionTypeIcon(type: String, size: Dp = 52.dp) {
     }
 }
 
-private val W = Color.White
-private val Soft = Color(0xCCFFFFFF)
+private val W get() = Aero.OnDark
+private val Soft get() = Aero.OnDark.copy(alpha = 0.8f)
 
 private fun DrawScope.stroke(w: Float = 0.075f) = Stroke(width = size.minDimension * w, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private fun DrawScope.p(x: Float, y: Float) = Offset(size.width * x, size.height * y)

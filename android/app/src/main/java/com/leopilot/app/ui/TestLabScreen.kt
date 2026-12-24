@@ -65,7 +65,7 @@ fun TestLabScreen(
                 Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!lab.running) {
-                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
+                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Aero.OnDark) }
                         }
                         Pill("SIMULAÇÃO DE VOO", Aero.Sun)
                         Spacer(Modifier.width(6.dp))
@@ -73,11 +73,11 @@ fun TestLabScreen(
                     }
                     val cur = lab.cases.firstOrNull { it.status == TStatus.RUNNING }
                     if (cur != null) Column(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xB0000000)).padding(10.dp).widthIn(max = 460.dp)) {
-                        Text("Agora: ${cur.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Agora: ${cur.name}", color = Aero.OnDark, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(cur.what, color = Color(0xFFDDE6F0), fontSize = 12.sp, lineHeight = 15.sp)
                     }
                     InjectedFaults()
-                    if (engine != null && es.message.isNotBlank()) Text("${es.phase.label} · ${es.message}", color = Color.White, fontSize = 12.sp,
+                    if (engine != null && es.message.isNotBlank()) Text("${es.phase.label} · ${es.message}", color = Aero.OnDark, fontSize = 12.sp,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x80000000)).padding(horizontal = 8.dp, vertical = 4.dp))
                 }
                 // telemetria
@@ -85,7 +85,7 @@ fun TestLabScreen(
             }
 
             // ---------- marcos e registro
-            Column(Modifier.width(360.dp).fillMaxHeight().background(Color(0xFFF4FBFF)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(360.dp).fillMaxHeight().background(Aero.Surface).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val pass = lab.cases.count { it.status == TStatus.PASS }; val fail = lab.cases.count { it.status == TStatus.FAIL }
                 val done = lab.cases.count { it.status != TStatus.PENDING && it.status != TStatus.RUNNING }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,7 +112,7 @@ fun TestLabScreen(
                     items(lab.cases, key = { it.id }) { c ->
                         val running = c.status == TStatus.RUNNING
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (running) Color(0x3300B4E6) else Color(0x0D0B2240)).padding(horizontal = 8.dp, vertical = 5.dp),
+                            .background(if (running) Color(0x3300B4E6) else Aero.Tint).padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text(when (c.status) { TStatus.PASS -> "✅"; TStatus.FAIL -> "❌"; TStatus.SKIP -> "⏭"; TStatus.RUNNING -> "⏳"; else -> "○" }, fontSize = 14.sp)
                             Spacer(Modifier.width(6.dp))
@@ -176,10 +176,10 @@ private fun SimulationIntro(count: Int, tel: Telemetry, onBack: () -> Unit, onSt
 
 @Composable
 private fun InfoBlock(title: String, text: String, warn: Boolean = false) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (warn) Color(0x26FF9F1C) else Color(0x0D0B2240))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (warn) Color(0x26FF9F1C) else Aero.Tint)
         .then(if (warn) Modifier.border(1.dp, Aero.Ember, RoundedCornerShape(14.dp)) else Modifier).padding(12.dp)) {
-        Text(title, fontWeight = FontWeight.Bold, color = if (warn) Color(0xFF8A3B00) else Aero.Ink)
-        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = if (warn) Color(0xFF8A3B00) else Aero.Ink)
+        Text(title, fontWeight = FontWeight.Bold, color = if (warn) Aero.WarnInk else Aero.Ink)
+        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = if (warn) Aero.WarnInk else Aero.Ink)
     }
 }
 
@@ -208,7 +208,7 @@ private fun InjectedFaults() {
         }
     }
     if (faults.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        faults.forEach { Text(it, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+        faults.forEach { Text(it, color = Aero.OnDark, fontWeight = FontWeight.Bold, fontSize = 12.sp,
             modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xD0C92C55)).padding(horizontal = 10.dp, vertical = 5.dp)) }
     }
 }
@@ -218,7 +218,7 @@ private fun SimTelemetry(tel: Telemetry, lab: LabState, es: EngineState, modifie
     val hot = !lab.tempC.isNaN() && lab.tempC > 50
     Row(modifier.background(Color(0xB0000000)).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         T("Bateria", if (tel.battery < 0) "—" else "${tel.battery}%")
-        T("Temp.", if (lab.tempC.isNaN()) "—" else "%.1f °C".format(lab.tempC), if (hot) Aero.Ruby else Color.White)
+        T("Temp.", if (lab.tempC.isNaN()) "—" else "%.1f °C".format(lab.tempC), if (hot) Aero.Ruby else Aero.OnDark)
         T("Altura", "%.1f m".format(tel.altitude))
         T("Veloc.", "%.1f m/s".format(hypot(tel.vNorth, tel.vEast)))
         T("Rumo", "%.0f°".format(tel.yaw))
@@ -230,7 +230,7 @@ private fun SimTelemetry(tel: Telemetry, lab: LabState, es: EngineState, modifie
 }
 
 @Composable
-private fun T(label: String, v: String, color: Color = Color.White) = Column {
+private fun T(label: String, v: String, color: Color = Aero.OnDark) = Column {
     Text(label, color = Color(0xFFAAB6C4), fontSize = 10.sp)
     Text(v, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 }

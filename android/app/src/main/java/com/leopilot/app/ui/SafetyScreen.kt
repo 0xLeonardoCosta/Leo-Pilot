@@ -130,7 +130,7 @@ private fun Section(icon: ImageVector, title: String, subtitle: String, modifier
     Column(modifier.aeroGlass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(38.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.75f), accent))).glossTop(0.45f), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(icon, null, tint = Aero.OnDark, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(10.dp))
             Column {
@@ -144,7 +144,7 @@ private fun Section(icon: ImageVector, title: String, subtitle: String, modifier
 
 @Composable
 private fun Setting(title: String, explanation: String, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x0D0B2240)).padding(10.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Aero.Tint).padding(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.SemiBold, color = Aero.Ink, modifier = Modifier.weight(1f))
             control()
@@ -164,8 +164,8 @@ private fun Stepper(value: Int, step: Int, range: IntRange, unit: String, onChan
 
 @Composable
 private fun SmallRound(t: String, onClick: () -> Unit) {
-    Box(Modifier.size(34.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF7FDBFF), Aero.AquaDark))).glossTop(0.4f).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(t, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+    Box(Modifier.size(34.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Brush.verticalGradient(listOf(Aero.fill(Color(0xFF7FDBFF)), Aero.fill(Color(0xFF0077B8))))).glossTop(0.4f).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(t, color = Aero.OnDark, fontWeight = FontWeight.Bold, fontSize = 18.sp)
     }
 }
 
@@ -174,8 +174,8 @@ private fun Choice(options: List<Pair<String, String>>, selected: String, onSele
     Row(Modifier.clip(RoundedCornerShape(50)).border(1.dp, Color(0x5500B4E6), RoundedCornerShape(50))) {
         options.forEach { (v, label) ->
             val sel = v == selected
-            Text(label, color = if (sel) Color.White else Aero.Ink, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp,
-                modifier = Modifier.background(if (sel) Brush.verticalGradient(listOf(Aero.Aqua, Aero.AquaDark)) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
+            Text(label, color = if (sel) Aero.OnDark else Aero.Ink, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp,
+                modifier = Modifier.background(if (sel) Brush.verticalGradient(listOf(Aero.fill(Color(0xFF00B4E6)), Aero.fill(Color(0xFF0077B8)))) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
                     .clickable { onSelect(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
         }
     }
@@ -185,7 +185,7 @@ private fun Choice(options: List<Pair<String, String>>, selected: String, onSele
 private fun Bullet(text: String, warn: Boolean = false) {
     Row {
         Text(if (warn) "⚠ " else "• ", color = if (warn) Aero.Ember else Aero.AquaDark, fontWeight = FontWeight.Bold)
-        Text(text, fontSize = 13.sp, color = if (warn) Color(0xFF8A3B00) else Aero.Ink, fontWeight = if (warn) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 17.sp)
+        Text(text, fontSize = 13.sp, color = if (warn) Aero.WarnInk else Aero.Ink, fontWeight = if (warn) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 17.sp)
     }
 }
 

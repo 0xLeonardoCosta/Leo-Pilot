@@ -42,7 +42,7 @@ import kotlin.math.hypot
  * cada botão explicado ao lado (as legendas podem ser escondidas no botão "?").
  */
 @Composable
-fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: MissionEngine, onBack: () -> Unit) {
+fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: MissionEngine, onBack: () -> Unit, onDark: () -> Unit) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("leopilot", Context.MODE_PRIVATE) }
     var help by remember { mutableStateOf(sp.getBoolean("flightHelp", true)) }
@@ -74,20 +74,21 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
 
             // ===== barra superior
             Row(Modifier.fillMaxWidth().aeroGlass(RoundedCornerShape(20.dp), dark = true).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Aero.OnDark) }
                 Column(Modifier.weight(1f)) {
                     Text(es.phase.label.uppercase(), color = phaseColor(es.phase), fontWeight = FontWeight.Bold, fontSize = 15.sp, style = Aero.onVideo)
                     Text(if (es.message.isNotBlank()) es.message else mission.name, fontSize = 11.sp, maxLines = 1, style = Aero.onVideo)
                 }
                 if (tel.simulator) Pill("SIMULADOR", Aero.Sun)
                 TopChip("Modo", "${tel.rcMode.ifBlank { "—" }} · ${modeName(tel.flightMode)}", help, "seletor C/N/S · modo do drone")
-                TopChip("GPS", "${tel.gpsSatellites}", help, "satélites (≥10 p/ voar)", if (tel.gpsSatellites in 1..9) Aero.Sun else Color.White)
-                TopChip("Sinal", if (tel.signal >= 0) "${tel.signal}%" else "—", help, "qualidade do rádio", if (tel.signal in 0..40) Aero.Sun else Color.White)
-                TopChip("Bateria", "${tel.battery}%", help, if (tel.remainingFlightS > 0) "~${tel.remainingFlightS / 60} min de voo" else "carga do drone", if (tel.battery in 0..35) Color(0xFFFF8A80) else Color.White)
+                TopChip("GPS", "${tel.gpsSatellites}", help, "satélites (≥10 p/ voar)", if (tel.gpsSatellites in 1..9) Aero.Sun else Aero.OnDark)
+                TopChip("Sinal", if (tel.signal >= 0) "${tel.signal}%" else "—", help, "qualidade do rádio", if (tel.signal in 0..40) Aero.Sun else Aero.OnDark)
+                TopChip("Bateria", "${tel.battery}%", help, if (tel.remainingFlightS > 0) "~${tel.remainingFlightS / 60} min de voo" else "carga do drone", if (tel.battery in 0..35) Color(0xFFFF8A80) else Aero.OnDark)
                 TopChip("Voo", fmtClock(tel.flightTimeS), help, "tempo no ar")
                 TopChip("Vento", if (tel.windSpeed >= 0) "%.1f m/s".format(tel.windSpeed) else "—", help, if (tel.windWarning.isNotBlank() && tel.windWarning != "LEVEL_0") "alerta de vento!" else "medido pelo drone")
+                IconButton(onClick = onDark) { Icon(if (Aero.dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Modo claro/escuro", tint = Aero.OnDark) }
                 IconButton(onClick = { toggleHelp() }) {
-                    Icon(if (help) Icons.Default.HelpCenter else Icons.Default.HelpOutline, "Mostrar/esconder explicações", tint = if (help) Aero.SkyLight else Color.White)
+                    Icon(if (help) Icons.Default.HelpCenter else Icons.Default.HelpOutline, "Mostrar/esconder explicações", tint = if (help) Aero.SkyLight else Aero.OnDark)
                 }
             }
 
@@ -165,7 +166,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 Spacer(Modifier.height(6.dp))
                 if (help) Text(if (videoMain) "Mapa · toque para trocar" else "Vídeo · toque para trocar", fontSize = 10.sp, style = Aero.onVideo, modifier = Modifier.padding(end = 6.dp, bottom = 2.dp))
                 Box(Modifier.size(220.dp, 124.dp).shadow(12.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp))
-                    .border(2.dp, Brush.verticalGradient(listOf(Color.White, Color(0x66FFFFFF))), RoundedCornerShape(16.dp))) {
+                    .border(2.dp, Brush.verticalGradient(listOf(Aero.OnDark, Color(0x66FFFFFF))), RoundedCornerShape(16.dp))) {
                     if (videoMain) map(Modifier.fillMaxSize()) else video(Modifier.fillMaxSize(), false)
                     Box(Modifier.matchParentSize().clickable { videoMain = !videoMain })
                 }
@@ -175,7 +176,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
 
     // ---------------- confirmações e perguntas
     if (confirmCancel) {
-        AlertDialog(onDismissRequest = { confirmCancel = false }, containerColor = Color(0xFFF4FBFF), shape = RoundedCornerShape(26.dp),
+        AlertDialog(onDismissRequest = { confirmCancel = false }, containerColor = Aero.Surface, shape = RoundedCornerShape(26.dp),
             title = { Text("Cancelar e voltar para casa?", fontWeight = FontWeight.Bold) },
             text = { Text("O drone para a missão e faz RTH. O ponto fica salvo para retomar depois.") },
             confirmButton = { AeroButton("Voltar para casa", color = Color(0xFFFF6B6B), dark = Aero.Ruby) { confirmCancel = false; engine.returnHome() } },
@@ -183,7 +184,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
     }
     es.prompt?.let { p ->
         AlertDialog(
-            onDismissRequest = {}, containerColor = Color(0xFFF4FBFF), shape = RoundedCornerShape(26.dp),
+            onDismissRequest = {}, containerColor = Aero.Surface, shape = RoundedCornerShape(26.dp),
             title = { Text(p.title, fontWeight = FontWeight.Bold, color = Aero.Ink) },
             text = { Text(p.message, color = Aero.InkSoft) },
             confirmButton = {
@@ -241,7 +242,7 @@ fun FlightScreen(mission: Mission, tel: Telemetry, es: EngineState, engine: Miss
                 Text(if (cp != null) "🟣 Checkpoint salvo · etapa ${es.resume.stage + 1}, rumo ao WP ${es.resume.wp + 1}" else "Ponto salvo · etapa ${es.resume.stage + 1}, trecho até o WP ${es.resume.wp + 1}",
                     fontWeight = FontWeight.Bold, style = Aero.onVideo)
                 if (help) Text(if (cp != null) "Voe livre se quiser. Ao continuar, o drone vai ao ponto roxo e segue a linha de onde parou." else "Ao continuar, o drone volta ao início do trecho e refaz a linha.",
-                    fontSize = 11.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
+                    fontSize = 11.sp, style = Aero.onVideo.copy(color = Aero.OnDarkSoft))
                 Row {
                     TextButton(onClick = { inAir { engine.resume() } }) { Text(if (cp != null) "VOLTAR AO CHECKPOINT E CONTINUAR" else "CONTINUAR A MISSÃO", color = Color(0xFF9DFF7A), fontWeight = FontWeight.Bold) }
                     TextButton(onClick = { inAir { engine.resumeFromNext() } }) { Text("PULAR P/ O PRÓXIMO WP", color = Aero.Sun, fontWeight = FontWeight.Bold) }
@@ -269,14 +270,14 @@ private fun Labeled(help: Boolean, title: String, detail: String, right: Boolean
 private fun HelpTag(title: String, detail: String, align: Alignment.Horizontal) {
     Column(Modifier.widthIn(max = 190.dp).aeroGlass(RoundedCornerShape(12.dp), dark = true).padding(horizontal = 10.dp, vertical = 5.dp), horizontalAlignment = align) {
         Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, style = Aero.onVideo)
-        Text(detail, fontSize = 10.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
+        Text(detail, fontSize = 10.sp, style = Aero.onVideo.copy(color = Aero.OnDarkSoft))
     }
 }
 
 @Composable
-private fun TopChip(label: String, value: String, help: Boolean, hint: String, color: Color = Color.White) {
+private fun TopChip(label: String, value: String, help: Boolean, hint: String, color: Color = Aero.OnDark) {
     Column(Modifier.padding(horizontal = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color(0xFFCFE9FF), fontSize = 10.sp)
+        Text(label, color = Aero.OnDarkSoft, fontSize = 10.sp)
         Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 15.sp, style = TextStyle(shadow = Aero.textShadow))
         if (help) Text(hint, color = Color(0xFFAFC8E0), fontSize = 8.sp, maxLines = 1)
     }
@@ -284,24 +285,24 @@ private fun TopChip(label: String, value: String, help: Boolean, hint: String, c
 
 @Composable
 internal fun Pill(text: String, color: Color) {
-    Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp,
+    Text(text, color = Aero.OnDark, fontWeight = FontWeight.Bold, fontSize = 11.sp,
         modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(50)).background(color).padding(horizontal = 8.dp, vertical = 3.dp))
 }
 
 @Composable
 private fun CamItem(label: String, value: String) {
     Column(Modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = Color(0xFFCFE9FF), fontSize = 9.sp)
-        Text(value.ifBlank { "—" }, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, style = TextStyle(shadow = Aero.textShadow))
+        Text(label, color = Aero.OnDarkSoft, fontSize = 9.sp)
+        Text(value.ifBlank { "—" }, color = Aero.OnDark, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, style = TextStyle(shadow = Aero.textShadow))
     }
 }
 
 @Composable
 private fun Tele(label: String, main: String, sub: String) {
     Column {
-        Text(label, color = Color(0xFFCFE9FF), fontSize = 10.sp)
+        Text(label, color = Aero.OnDarkSoft, fontSize = 10.sp)
         Text(main, fontSize = 19.sp, fontWeight = FontWeight.Bold, style = Aero.onVideo)
-        if (sub.isNotBlank()) Text(sub, fontSize = 10.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
+        if (sub.isNotBlank()) Text(sub, fontSize = 10.sp, style = Aero.onVideo.copy(color = Aero.OnDarkSoft))
     }
 }
 
@@ -322,7 +323,7 @@ private fun Legend(c: Color, t: String) = Row(verticalAlignment = Alignment.Cent
 @Composable
 private fun ShutterButton(onClick: () -> Unit) {
     Box(Modifier.size(54.dp).shadow(8.dp, CircleShape).clip(CircleShape)
-        .background(Brush.radialGradient(listOf(Color.White, Color(0xFFDDE7F0))))
+        .background(Brush.radialGradient(listOf(Aero.OnDark, Color(0xFFDDE7F0))))
         .border(4.dp, Color(0xCCFFFFFF), CircleShape).glossTop(0.4f).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.PhotoCamera, "Tirar foto", tint = Aero.Ink, modifier = Modifier.size(24.dp))
     }
@@ -349,9 +350,9 @@ private fun MissionProgress(mission: Mission, es: EngineState, help: Boolean, ar
             Text("~${fmtClock(remaining.toInt())}", fontSize = 12.sp, style = Aero.onVideo)
         }
         Text("WP $done/$total · etapa ${es.stage + 1}/${mission.stages.size} · 📷 ${es.photos}/$photosPlanned" + if (help) " · ~ tempo restante" else "",
-            fontSize = 11.sp, style = Aero.onVideo.copy(color = Color(0xFFCFE9FF)))
+            fontSize = 11.sp, style = Aero.onVideo.copy(color = Aero.OnDarkSoft))
         if (help && arLegend) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Legend(Color(0xFF00E676), "trecho atual"); Legend(Color(0xFFFFE600), "próximos"); Legend(Color(0x99FFFFFF), "voado"); Legend(Aero.Ember, "WPs")
+            Legend(Color(0xFF00E5FF), "tubulação: caminho agora"); Legend(Color(0xFFFFE600), "próximos"); Legend(Color(0x99FFFFFF), "voado"); Legend(Aero.Ember, "WPs")
         }
     }
 }
@@ -379,7 +380,7 @@ private fun phaseColor(p: Phase) = when (p) {
     Phase.HOLD, Phase.STAGE_DONE -> Color(0xFFFFE600)
     Phase.MANUAL, Phase.RTH -> Aero.Sun
     Phase.ERROR -> Color(0xFFFF6B6B)
-    else -> Color.White
+    else -> Aero.OnDark
 }
 
 private fun modeName(m: String) = when (m) {

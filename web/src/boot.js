@@ -1,6 +1,7 @@
 // Entrada do site: a pessoa entra com a conta Google (as missões vão para o Drive dela) ou
 // continua sem conta (as missões ficam só neste navegador). Não há servidor do Leo Pilot:
 // ninguém além da própria pessoa recebe os dados.
+import './theme.js'; // antes de tudo: à noite a página não pode abrir clara
 import './style.css';
 import { GOOGLE_CLIENT_ID, APK_URL } from './config.js';
 import * as drive from './drive.js';

@@ -8,6 +8,7 @@ import { missionDocument, kml, geojson, utmCsv, download, safeName } from './exp
 import { parseGeoFile } from './import.js';
 import * as drive from './drive.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
+import { themeButton } from './theme.js';
 
 const $ = (s) => document.querySelector(s);
 const LS_MISSIONS = 'lp.missions', LS_CFG = 'lp.config';
@@ -612,6 +613,9 @@ window.__lp = {
 };
 
 renderList();
+
+const themeBtn = themeButton();
+if (themeBtn) document.querySelector('#view-list .panel-head').append(themeBtn);
 
 // Quem acabou de entrar já está conectado: sincroniza agora.
 if (!drive.isNative && drive.isConnected()) syncDrive();

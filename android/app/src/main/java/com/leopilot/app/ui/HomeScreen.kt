@@ -30,13 +30,13 @@ import com.leopilot.app.BuildConfig
 import com.leopilot.app.R
 import com.leopilot.app.drone.Telemetry
 
-val Blue = Aero.AquaDark
-val Orange = Aero.Ember
-val OkGreen = Aero.LeafDark
-val Danger = Aero.Ruby
+val Blue get() = Aero.AquaDark
+val Orange get() = Aero.Ember
+val OkGreen get() = Aero.LeafDark
+val Danger get() = Aero.Ruby
 
 @Composable
-fun HomeScreen(ui: UiState, tel: Telemetry, onConnectDrive: () -> Unit, onSignOut: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit, onPlanner: (String?) -> Unit) {
+fun HomeScreen(ui: UiState, tel: Telemetry, onConnectDrive: () -> Unit, onSignOut: () -> Unit, onSync: () -> Unit, onOpen: (MissionItem) -> Unit, onSafety: () -> Unit, onPlanner: (String?) -> Unit, theme: ThemeMode, onTheme: () -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
     if (confirmSignOut) AlertDialog(
         onDismissRequest = { confirmSignOut = false },
@@ -64,13 +64,21 @@ fun HomeScreen(ui: UiState, tel: Telemetry, onConnectDrive: () -> Unit, onSignOu
                 if (!ui.driveConnected) AeroButton("Entrar com Google", Modifier.fillMaxWidth(), icon = Icons.Default.CloudSync, onClick = onConnectDrive)
                 else TextButton(onClick = { confirmSignOut = true }) { Text("Sair da conta", color = Aero.InkSoft, fontSize = 13.sp) }
                 Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onTheme).padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (Aero.dark) Icons.Default.DarkMode else Icons.Default.LightMode, null, tint = Aero.AquaDark, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("Tema: ${theme.label}", color = Aero.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(if (theme == ThemeMode.AUTO) "escuro das 18h às 6h · toque para trocar" else "toque para trocar", color = Aero.InkSoft, fontSize = 11.sp)
+                    }
+                }
                 AeroButton("Central de Segurança", Modifier.fillMaxWidth(), color = Color(0xFF5B7FA6), dark = Color(0xFF34557D), icon = Icons.Default.Shield) { onSafety() }
             }
             // Missões
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Meus voos", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), style = Aero.onVideo)
-                    if (ui.syncing) CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 3.dp)
+                    if (ui.syncing) CircularProgressIndicator(Modifier.size(24.dp), color = Aero.OnDark, strokeWidth = 3.dp)
                     Spacer(Modifier.width(8.dp))
                     AeroButton("Criar voo", icon = Icons.Default.Add, onClick = { onPlanner(NEW_MISSION) })
                     Spacer(Modifier.width(8.dp))

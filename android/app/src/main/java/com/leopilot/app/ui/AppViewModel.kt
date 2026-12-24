@@ -120,6 +120,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Este modelo de drone já passou inteiro na Simulação de voo neste celular? */
     fun simulationPassed(product: String) = sp.getBoolean("sim_ok_$product", false)
 
+    private val _theme = MutableStateFlow(ThemeMode.of(sp.getString("theme", null)))
+    val theme = _theme.asStateFlow()
+    fun setTheme(m: ThemeMode) { _theme.value = m; sp.edit().putString("theme", m.name).apply() }
+
     val termsAccepted get() = sp.getBoolean("terms_v1", false)
     fun acceptTerms() = sp.edit().putBoolean("terms_v1", true).apply()
 
